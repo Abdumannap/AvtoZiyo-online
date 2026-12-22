@@ -1,0 +1,42 @@
+{
+    "name": "AvtoZiyo",
+    "short_name": "AvtoZiyo",
+    "description": "Haydovchilik imtihonlari tayyorgarlik platformasi",
+    "start_url": "/student/",
+    "display": "standalone",
+    "background_color": "#07080f",
+    "theme_color": "#6366f1",
+    "orientation": "portrait-primary",
+    "icons": [
+        {
+            "src": "/assets/AvtoZiyo.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "/assets/AvtoZiyo.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ],
+    "categories": ["education", "utilities"],
+    "screenshots": [],
+    "shortcuts": [
+        {
+            "name": "Mavzular",
+            "short_name": "Mavzular",
+            "description": "Mavzu testlarini yechish",
+            "url": "/student/#/topics",
+            "icons": [{ "src": "/assets/AvtoZiyo.png", "sizes": "192x192" }]
+        },
+        {
+            "name": "Imtihon",
+            "short_name": "Imtihon",
+            "description": "Imtihon rejimini boshlash",
+            "url": "/student/#/exam",
+            "icons": [{ "src": "/assets/AvtoZiyo.png", "sizes": "192x192" }]
+        }
+    ]
+}
