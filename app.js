@@ -5696,6 +5696,69 @@ document.addEventListener('submit', function (e) {
   if (e.target && e.target.id === 'editq-form') { e.preventDefault(); saveQuestionEdit(e.target.getAttribute('data-qid')); }
   if (e.target && e.target.id === 'tu-user-form') { e.preventDefault(); saveTuUserForm(); }
 });
+/* ---------- Savollar orasida gorizontal surish (telefon va sensorli ekranlar) ---------- */
+var qSwipe = { id: null, x: 0, y: 0, axis: '', fired: false, blockClickUntil: 0 };
+function qSwipeCanStart(target) {
+  if (activeView !== 'quiz' || !session) return false;
+  var lb = document.getElementById('op-lightbox');
+  if (lb && !lb.hasAttribute('hidden')) return false;
+  var sp = document.getElementById('op-settings');
+  if (sp && !sp.hasAttribute('hidden')) return false;
+  if (!target || !target.closest) return false;
+  var main = target.closest('.op-main');
+  if (!main) return false;
+  if (target.closest('input,textarea,select,a,.op-nav')) return false;
+  var el = target;
+  while (el && el !== main) {
+    if (el.scrollWidth > el.clientWidth + 4) {
+      var ox = window.getComputedStyle(el).overflowX;
+      if (ox === 'auto' || ox === 'scroll') return false;
+    }
+    el = el.parentElement;
+  }
+  return true;
+}
+document.addEventListener('pointerdown', function (e) {
+  if (qSwipe.id !== null) return;
+  if (e.isPrimary === false) return;
+  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+  if (typeof e.button === 'number' && e.button !== 0) return;
+  if (!qSwipeCanStart(e.target)) return;
+  qSwipe.id = e.pointerId;
+  qSwipe.x = e.clientX; qSwipe.y = e.clientY;
+  qSwipe.axis = ''; qSwipe.fired = false;
+}, true);
+document.addEventListener('pointermove', function (e) {
+  if (qSwipe.id !== e.pointerId || qSwipe.fired) return;
+  var dx = e.clientX - qSwipe.x, dy = e.clientY - qSwipe.y;
+  if (!qSwipe.axis) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    if (Math.abs(dy) > Math.abs(dx)) { qSwipe.axis = 'y'; return; }
+    qSwipe.axis = 'x';
+  }
+  if (qSwipe.axis !== 'x') return;
+  var vw = window.innerWidth || document.documentElement.clientWidth || 360;
+  var th = Math.max(48, Math.min(90, Math.round(vw * 0.12)));
+  if (Math.abs(dx) >= th && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    qSwipe.fired = true;
+    if (dx < 0) nextQ(); else prevQ();
+  }
+}, true);
+function qSwipeEnd(e) {
+  if (qSwipe.id !== e.pointerId) return;
+  if (qSwipe.fired && e.type === 'pointerup') qSwipe.blockClickUntil = Date.now() + 450;
+  qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+}
+document.addEventListener('pointerup', qSwipeEnd, true);
+document.addEventListener('pointercancel', qSwipeEnd, true);
+window.addEventListener('blur', function () { qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false; });
+document.addEventListener('click', function (e) {
+  if (Date.now() < qSwipe.blockClickUntil) {
+    e.preventDefault();
+    e.stopPropagation();
+    qSwipe.blockClickUntil = 0;
+  }
+}, true);
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target) {
     if (e.target.id === 'student-login' || e.target.id === 'student-pass') { e.preventDefault(); tryStudentLogin(); return; }
