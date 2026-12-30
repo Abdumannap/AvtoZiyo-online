@@ -638,7 +638,7 @@ mark{background:rgba(251,191,36,.32);color:#fde68a;border-radius:3px;padding:0 2
 @media (max-width:640px){
   .topbar-in{padding:8px 14px;gap:10px;flex-wrap:wrap}
   .lang-switch{order:2;margin-left:auto}
-  .userbox{order:2;margin-left:0}
+  .userbox{order:2;margin-left:auto;position:relative}
   .topnav{order:3;margin-left:0;width:100%;padding-bottom:2px}
   .topnav a{padding:7px 11px;font-size:13px}
   .user-chip b{max-width:110px}
@@ -646,7 +646,8 @@ mark{background:rgba(251,191,36,.32);color:#fde68a;border-radius:3px;padding:0 2
   .profile-name{font-size:12.5px}
   .pf-badge.vip{padding:0 4px}
   .pf-badge.vip span{display:none}
-  .profile-menu{right:-4px;width:min(300px,calc(100vw - 28px))}
+  .profile-wrap{position:static}
+  .profile-menu{right:0;width:min(300px,calc(100vw - 28px))}
   .pf-actions .btn{width:100%}
   .wrap{padding:18px 13px 32px}
   .q-card{padding:16px 14px;border-radius:18px}
