@@ -2169,7 +2169,14 @@ function route() {
   if (view === 'support') { renderSupportPage(); setNav(null); return; }
   if (ROLE === 'teacher') { teacherRoute(parts); return; }
 
-  if (view === 'exam') { renderExamStart(); setNav('exam'); return; }
+  if (view === 'exam') {
+    var examSid = parts[1] || '';
+    if (examSid) {
+      if (examSectionById(examSid)) renderExamMode(examSid);
+      else location.replace('#/exam');
+    } else renderExamStart();
+    setNav('exam'); return;
+  }
   if (view === 'quiz') {
     if (!session) { location.replace('#/'); return; }
     renderQuiz();
@@ -2730,7 +2737,7 @@ function renderHome() {
   h += '<button type="button" class="card" data-action="start-exam">' +
       '<span class="card-ico">' + ic('timer') + '</span>' +
       '<h3>Imtihon</h3>' +
-      '<p>20 ta tasodifiy savol · 25 daqiqa · 3 ta noto‘g‘ri javobda imtihon to‘xtatiladi. 2 xil rejim.</p>' +
+      '<p>8 ta bo‘lim: har biridan 20 ta tasodifiy savol · 25 daqiqa · 3 ta noto‘g‘ri javobda imtihon to‘xtatiladi. 2 xil rejim.</p>' +
       '<div class="card-foot"><span>20 savol · 25 daqiqa</span><span class="arrow">Boshlash →</span></div>' +
       '<div class="pbar"><i style="width:' + (store.examBest != null ? store.examBest : 0) + '%"></i></div>' +
       '<div class="card-foot" style="padding-top:0"><span>' + (store.examBest != null ? 'Eng yaxshi natija: ' + store.examBest + '%' : 'Hali topshirilmagan') + '</span><span>' + (store.examBest != null ? store.examBest + '%' : '') + '</span></div>' +
@@ -2984,20 +2991,114 @@ function startWrongQuiz(qidsOverride) {
   };
   location.hash = '#/quiz';
 }
-/* Imtihon boshlashdan oldin rejim tanlash sahifasi */
+/* Imtihon bo‘limlari: mavzular 7 ta nomlangan bo‘limga, qolganlari 8-bo‘limga (Boshqa mavzular) kiradi */
+var EXAM_SECTION_DEFS = [
+  { id: 'uncontrolled', title: 'Tartibga solinmagan chorrahalar', topics: ['541', '567'] },
+  { id: 'controlled', title: 'Tartibga solingan chorrahalar', topics: ['559'] },
+  { id: 'stopping', title: 'To‘xtash va to‘xtab turish', topics: ['526'] },
+  { id: 'app34', title: '3-ilova va 4-ilova', topics: ['528', '564'] },
+  { id: 'app2', title: '2-ilova', topics: ['531', '560'] },
+  { id: 'app1a', title: '1-ilova: ogohlantiruvchi, imtiyoz, taqiqlovchi belgilar', topics: ['542', '536', '530'] },
+  { id: 'app1b', title: '1-ilova: buyuruvchi, axborot, servis, qo‘shimcha axborot belgilari', topics: ['543', '539', '561', '554'] },
+  { id: 'other', title: 'Boshqa mavzular', topics: null }
+];
+function examSectionById(sid) {
+  for (var i = 0; i < EXAM_SECTION_DEFS.length; i++) {
+    if (EXAM_SECTION_DEFS[i].id === sid) return EXAM_SECTION_DEFS[i];
+  }
+  return null;
+}
+function examTopicsSection() {
+  if (typeof SEC !== 'undefined' && SEC && SEC.topics3 && SEC.topics3.items) return SEC.topics3;
+  for (var i = 0; i < SECTIONS.length; i++) {
+    if (SECTIONS[i].group === 'topics') return SECTIONS[i];
+  }
+  return null;
+}
+function examSectionPool(sid) {
+  var def = examSectionById(sid);
+  if (!def) return [];
+  var sec = examTopicsSection();
+  if (!sec || !sec.items) return [];
+  var ids = [], seen = {}, match;
+  if (def.id === 'other') {
+    var assigned = {};
+    EXAM_SECTION_DEFS.forEach(function (d) {
+      if (d.topics) d.topics.forEach(function (t) { assigned[String(t)] = 1; });
+    });
+    match = function (it) { return !assigned[String(it.id)]; };
+  } else {
+    var mine = {};
+    (def.topics || []).forEach(function (t) { mine[String(t)] = 1; });
+    match = function (it) { return !!mine[String(it.id)]; };
+  }
+  sec.items.forEach(function (it) {
+    if (!match(it)) return;
+    (it.qs || []).forEach(function (qid) {
+      qid = String(qid);
+      if (!seen[qid] && Q[qid]) { seen[qid] = 1; ids.push(qid); }
+    });
+  });
+  return ids;
+}
+function examSectionTopicsCount(sid) {
+  var def = examSectionById(sid);
+  if (!def) return 0;
+  var sec = examTopicsSection();
+  if (!sec || !sec.items) return 0;
+  if (def.id === 'other') {
+    var assigned = {};
+    EXAM_SECTION_DEFS.forEach(function (d) {
+      if (d.topics) d.topics.forEach(function (t) { assigned[String(t)] = 1; });
+    });
+    return sec.items.filter(function (it) { return !assigned[String(it.id)]; }).length;
+  }
+  var mine = {};
+  (def.topics || []).forEach(function (t) { mine[String(t)] = 1; });
+  return sec.items.filter(function (it) { return !!mine[String(it.id)]; }).length;
+}
+/* Imtihon: 1) bo‘lim tanlash, 2) rejim tanlash (1-bosishda / 2-bosishda tasdiqlash) */
 function renderExamStart() {
   var best = store.examBest != null ? 'Eng yaxshi natija: ' + store.examBest + '%' : 'Hali topshirilmagan';
   var h = '<a class="back-link" href="#/">' + ic('back') + ' Bosh sahifa</a>' +
-    '<div class="page-head"><div><h1>Imtihon</h1><div class="sub">20 ta tasodifiy savol · 25 daqiqa · 3 ta noto‘g‘ri javobda imtihon to‘xtatiladi · ' + best + '</div></div></div>' +
-    '<div class="sec-title"><h2>Imtihon rejimini tanlang</h2></div>' +
-    '<div class="cards exam-modes">' +
-      '<button type="button" class="card exam-mode-card" data-action="exam-start" data-mode="one">' +
+    '<div class="page-head"><div><h1>Imtihon</h1><div class="sub">Bo‘limni tanlang: tanlangan bo‘limdan 20 ta savol tasodifiy tanlanadi · 25 daqiqa · 3 ta noto‘g‘ri javobda imtihon to‘xtatiladi · ' + best + '</div></div></div>' +
+    '<div class="sec-title"><h2>Imtihon bo‘limlari</h2></div>' +
+    '<div class="cards exam-modes exam-sections">';
+  EXAM_SECTION_DEFS.forEach(function (def, ix) {
+    var pool = examSectionPool(def.id);
+    var take = Math.min(20, pool.length);
+    h += '<button type="button" class="card exam-mode-card exam-sec-card" data-action="exam-section" data-sid="' + esc(def.id) + '">' +
+      '<span class="exam-sec-num">' + (ix + 1) + '</span>' +
+      '<h3>' + esc(def.title) + '</h3>' +
+      '<p>' + examSectionTopicsCount(def.id) + ' ta mavzu · ' + pool.length + ' ta savol</p>' +
+      '<div class="card-foot"><span>' + (take ? take + ' ta tasodifiy savol · 25 daqiqa' : 'Savollar yo‘q') + '</span><span class="arrow">' + (take ? 'Kirish →' : '—') + '</span></div>' +
+    '</button>';
+  });
+  h += '</div>';
+  setHtml(app, h);
+}
+function renderExamMode(sid) {
+  var def = examSectionById(sid);
+  if (!def) { location.replace('#/exam'); return; }
+  var pool = examSectionPool(def.id);
+  var take = Math.min(20, pool.length);
+  var best = store.examBest != null ? 'Eng yaxshi natija: ' + store.examBest + '%' : 'Hali topshirilmagan';
+  var h = '<a class="back-link" href="#/exam">' + ic('back') + ' Imtihon bo‘limlari</a>' +
+    '<div class="page-head"><div><h1>' + esc(def.title) + '</h1><div class="sub">' + (take ? take + ' ta tasodifiy savol · 25 daqiqa · 3 ta noto‘g‘ri javobda imtihon to‘xtatiladi' : 'Bu bo‘limda hozircha savollar yo‘q') + ' · Bo‘limda ' + pool.length + ' ta savol · ' + best + '</div></div></div>' +
+    '<div class="sec-title"><h2>Imtihon rejimini tanlang</h2></div>';
+  if (!take) {
+    h += '<div class="banner"><div><h3>' + ic('alert') + ' Savollar topilmadi</h3><p>Bu bo‘limda hozircha savollar mavjud emas. Boshqa bo‘limni tanlab ko‘ring.</p></div><a class="btn btn-primary" href="#/exam">Bo‘limlar →</a></div>';
+    setHtml(app, h);
+    return;
+  }
+  h += '<div class="cards exam-modes">' +
+      '<button type="button" class="card exam-mode-card" data-action="exam-start" data-mode="one" data-sid="' + esc(def.id) + '">' +
         '<span class="card-ico">' + ic('check') + '</span>' +
         '<h3>1-bosishda tasdiqlash</h3>' +
         '<p>Variantni bir marta bosishingiz bilan javobingiz tasdiqlanadi. To‘g‘ri yoki noto‘g‘ri ekani va to‘g‘ri javob darhol ko‘rsatiladi.</p>' +
         '<div class="card-foot"><span>Tezkor rejim</span><span class="arrow">Boshlash →</span></div>' +
       '</button>' +
-      '<button type="button" class="card exam-mode-card" data-action="exam-start" data-mode="two">' +
+      '<button type="button" class="card exam-mode-card" data-action="exam-start" data-mode="two" data-sid="' + esc(def.id) + '">' +
         '<span class="card-ico">' + ic('target') + '</span>' +
         '<h3>2-bosishda tasdiqlash</h3>' +
         '<p>Birinchi bosishda variant belgilanadi — xohlasangiz boshqasini tanlashingiz mumkin. Tasdiqlash uchun tanlangan variantni ikkinchi marta bosing, shundan keyin javob ko‘rsatiladi.</p>' +
@@ -3006,15 +3107,23 @@ function renderExamStart() {
     '</div>';
   setHtml(app, h);
 }
-function startExam(fromRoute, mode) {
-  if (!ensureAttemptAllowed()) return;
+function startExam(fromRoute, mode, sectionId) {
   cancelExamTimers();
+  var def = sectionId ? examSectionById(sectionId) : null;
+  var pool = def ? examSectionPool(def.id) : ALL_IDS.slice();
+  pool = pool.filter(function (qid) { return !!Q[qid]; });
+  var take = Math.min(20, pool.length);
+  if (!take) { toast('Bu bo‘limda savollar yo‘q'); return; }
+  if (!ensureAttemptAllowed()) return;
   var em = (mode === 'one' || mode === 'two') ? mode : (QUIZ_PREFS.examMode === 'two' ? 'two' : 'one');
   if (QUIZ_PREFS.examMode !== em) { QUIZ_PREFS.examMode = em; saveQuizPrefs(); }
-  var ids = shuffle(ALL_IDS.slice()).slice(0, 20);
+  var ids = shuffle(pool.slice()).slice(0, take);
+  var passNeed = Math.ceil(take * 0.9);
   session = {
-    mode: 'exam', examMode: em, tid: null, title: 'Imtihon', sub: '20 savol · 25 daqiqa · 3 ta noto‘g‘ri javobda imtihon to‘xtatiladi',
-    qids: ids, answers: new Array(20).fill(null), locked: new Array(20).fill(false),
+    mode: 'exam', examMode: em, examSection: def ? def.id : null, examSectionTitle: def ? def.title : '', passNeed: passNeed, tid: null,
+    title: def ? 'Imtihon: ' + def.title : 'Imtihon',
+    sub: take + ' savol · 25 daqiqa · 3 ta noto‘g‘ri javobda imtihon to‘xtatiladi',
+    qids: ids, answers: new Array(take).fill(null), locked: new Array(take).fill(false),
     idx: 0, startedAt: Date.now(), deadline: Date.now() + 25 * 60 * 1000, back: '#/'
   };
   if (location.hash === '#/quiz') { route(); }
@@ -3214,10 +3323,10 @@ function finishQuiz(auto) {
     unanswered.forEach(function (qid) { store.wrong[qid] = (store.wrong[qid] || 0) + 1; });
   }
   lastResult = {
-    mode: s.mode, examMode: s.examMode || null, tid: s.tid || null, title: s.title, sub: s.sub || '',
+    mode: s.mode, examMode: s.examMode || null, examSection: s.examSection || null, examSectionTitle: s.examSectionTitle || '', passNeed: s.passNeed || 18, tid: s.tid || null, title: s.title, sub: s.sub || '',
     qids: s.qids.slice(), answers: s.answers.slice(),
     correct: correct, total: total, pct: percent, wrongQids: wrongQids, unanswered: unanswered,
-    dur: dur, passed: s.mode === 'exam' ? correct >= 18 : null,
+    dur: dur, passed: s.mode === 'exam' ? correct >= (s.passNeed || 18) : null,
     failedByMistakes: s.mode === 'exam' ? examWrongCount(s) >= EXAM_MAX_WRONG : false,
     auto: !!auto
   };
@@ -3397,7 +3506,7 @@ function renderResult() {
   if (r.mode === 'exam') {
     if (r.passed) { msg = 'Imtihondan muvaffaqiyatli o‘tdingiz! 🎉'; msgCls = ' pass'; }
     else if (r.failedByMistakes) { msg = 'Imtihondan o‘ta olmadingiz. 3 ta noto‘g‘ri javob — imtihon to‘xtatildi.'; msgCls = ' fail'; }
-    else { msg = 'Imtihondan o‘ta olmadingiz. O‘tish uchun kamida 18 ta to‘g‘ri javob kerak.'; msgCls = ' fail'; }
+    else { msg = 'Imtihondan o‘ta olmadingiz. O‘tish uchun kamida ' + (r.passNeed || 18) + ' ta to‘g‘ri javob kerak.'; msgCls = ' fail'; }
   } else {
     if (r.pct === 100) msg = 'A’lo! Barcha savollarga to‘g‘ri javob berdingiz.';
     else if (r.pct >= 80) msg = 'Yaxshi natija! Yana ozgina mashq qilsangiz bo‘ldi.';
@@ -3443,6 +3552,7 @@ function renderResult() {
       '<div class="ring" style="background:conic-gradient(' + col + ' ' + (r.pct * 3.6) + 'deg, rgba(255,255,255,.08) 0)"><div><b>' + r.pct + '%</b><span>' + r.correct + ' / ' + r.total + '</span></div></div>' +
       '<div class="result-info">' +
         '<h1>' + esc(title) + '</h1>' +
+        (r.mode === 'exam' && r.examSectionTitle ? '<div class="result-section">' + ic('layers') + ' ' + esc(r.examSectionTitle) + '</div>' : '') +
         '<div class="msg' + msgCls + '">' + msg + (r.auto ? ' (vaqt tugadi)' : '') + '</div>' +
         rstats +
       '</div>' +
@@ -3455,7 +3565,7 @@ function renderResult() {
 function retry() {
   var r = lastResult;
   if (!r) { location.hash = '#/'; return; }
-  if (r.mode === 'exam') { startExam(false, r.examMode); return; }
+  if (r.mode === 'exam') { startExam(false, r.examMode, r.examSection || ''); return; }
   if (r.mode === 'wrong') { startWrongQuiz(r.qids); return; }
   if (r.tid) startPractice(r.tid);
 }
@@ -5240,7 +5350,8 @@ document.addEventListener('click', function (e) {
   else if (a === 'zoom-reset') { e.preventDefault(); applyQuizZoom(1, true); }
   else if (a === 'start-item') { e.preventDefault(); startPractice(el.getAttribute('data-tid')); }
   else if (a === 'start-exam') { e.preventDefault(); location.hash = '#/exam'; }
-  else if (a === 'exam-start') { e.preventDefault(); startExam(true, el.getAttribute('data-mode')); }
+  else if (a === 'exam-section') { e.preventDefault(); var esid = el.getAttribute('data-sid'); if (esid) location.hash = '#/exam/' + esid; }
+  else if (a === 'exam-start') { e.preventDefault(); startExam(true, el.getAttribute('data-mode'), el.getAttribute('data-sid') || ''); }
   else if (a === 'start-wrong') { e.preventDefault(); startWrongQuiz(null); }
   else if (a === 'retry') { e.preventDefault(); retry(); }
   else if (a === 'retry-wrong') { e.preventDefault(); if (lastResult) startWrongQuiz(lastResult.wrongQids); }
