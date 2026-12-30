@@ -1,7 +1,7 @@
 /* AvtoZiyo service worker — PWA o'rnatish va oflayn qobiq uchun.
    Strategiya: tarmoq birinchi (network-first), oflayn bo'lsa keshdan.
    Yangi versiya chiqqanda CACHE nomini va CORE ro'yxatini yangilang. */
-const CACHE = 'avtoziyo-shell-v3';
+const CACHE = 'avtoziyo-shell-v4';
 const CORE = [
   './',
   './index.html',
@@ -12,9 +12,9 @@ const CORE = [
   './online-config.js',
   './online.js',
   './manifest.webmanifest',
-  './icons/icon-192-v3.png',
-  './icons/icon-512-v3.png',
-  './icons/apple-touch-icon-v3.png'
+  './icons/icon-192-v4.png',
+  './icons/icon-512-v4.png',
+  './icons/apple-touch-icon-v4.png'
 ];
 
 self.addEventListener('install', function (e) {
