@@ -2031,6 +2031,14 @@ function settingsPanelHtml() {
         '<button type="button" class="op-set-btn' + (QUIZ_PREFS.s === 'medium' ? ' on' : '') + '" data-action="set-size" data-v="medium">O‘rta</button>' +
         '<button type="button" class="op-set-btn' + (QUIZ_PREFS.s === 'large' ? ' on' : '') + '" data-action="set-size" data-v="large">Katta</button>' +
       '</div>' +
+    '</div>' +
+    '<div class="op-set-group">' +
+      '<div class="op-set-label">Savol masshtabi <span id="op-zoom-val" style="color:#e0f2fe">' + Math.round((QUIZ_PREFS.zoom || 1) * 100) + '%</span></div>' +
+      '<div class="op-set-row">' +
+        '<button type="button" class="op-set-btn" data-action="zoom-out" aria-label="Kichraytirish" title="Kichraytirish">−</button>' +
+        '<button type="button" class="op-set-btn" data-action="zoom-reset" title="Asl o‘lcham">100%</button>' +
+        '<button type="button" class="op-set-btn" data-action="zoom-in" aria-label="Kattalashtirish" title="Kattalashtirish">+</button>' +
+      '</div>' +
     '</div>';
 }
 /* Sozlamalar paneli bitta nusxada, body ichida turadi: ham testda, ham boshqa sahifalarda ishlaydi */
@@ -5195,6 +5203,9 @@ document.addEventListener('click', function (e) {
     var sv = el.getAttribute('data-v');
     if (/^(small|medium|large)$/.test(sv)) { QUIZ_PREFS.s = sv; saveQuizPrefs(); applyQuizPrefs(); }
   }
+  else if (a === 'zoom-in') { e.preventDefault(); applyQuizZoom((QUIZ_PREFS.zoom || 1) + 0.1, true); }
+  else if (a === 'zoom-out') { e.preventDefault(); applyQuizZoom((QUIZ_PREFS.zoom || 1) - 0.1, true); }
+  else if (a === 'zoom-reset') { e.preventDefault(); applyQuizZoom(1, true); }
   else if (a === 'start-item') { e.preventDefault(); startPractice(el.getAttribute('data-tid')); }
   else if (a === 'start-exam') { e.preventDefault(); location.hash = '#/exam'; }
   else if (a === 'exam-start') { e.preventDefault(); startExam(true, el.getAttribute('data-mode')); }
@@ -5699,8 +5710,8 @@ document.addEventListener('submit', function (e) {
 });
 /* ---------- Savollar orasida gorizontal surish va ikki barmoq bilan masshtablash ---------- */
 var QUIZ_ZOOM_MIN = 0.8, QUIZ_ZOOM_MAX = 2;
-var qSwipe = { id: null, x: 0, y: 0, axis: '', fired: false, blockClickUntil: 0 };
-var qPts = {}, qPinch = { on: false, d0: 1, z0: 1, moved: false, ids: [] }, qZoomHudTimer = null;
+var qSwipe = { id: null, x: 0, y: 0, lx: 0, ly: 0, axis: '', active: false, down: false, blockClickUntil: 0 };
+var qPinch = { on: false, d0: 1, z0: 1, moved: false, ids: [] }, qZoomHudTimer = null;
 function quizOverlayOpen() {
   var lb = document.getElementById('op-lightbox');
   if (lb && !lb.hasAttribute('hidden')) return true;
@@ -5736,6 +5747,8 @@ function applyQuizZoom(z, save) {
   QUIZ_PREFS.zoom = z;
   var shells = document.querySelectorAll('.quiz-container.op-shell');
   for (var i = 0; i < shells.length; i++) shells[i].style.setProperty('--op-zoom', String(z));
+  var lbl = document.getElementById('op-zoom-val');
+  if (lbl) lbl.textContent = Math.round(z * 100) + '%';
   if (save) saveQuizPrefs();
   showQuizZoomHud(z);
 }
@@ -5760,17 +5773,16 @@ function qPinchDist(a, b) {
   var dx = a.x - b.x, dy = a.y - b.y;
   return Math.sqrt(dx * dx + dy * dy) || 1;
 }
-function qPinchStart(ids) {
-  var a = qPts[ids[0]], b = qPts[ids[1]];
-  if (!a || !b) return;
-  qPinch.on = true; qPinch.moved = false; qPinch.ids = [Number(ids[0]), Number(ids[1])];
-  qPinch.d0 = qPinchDist(a, b);
+function qPinchStart(t1, t2) {
+  qPinch.on = true; qPinch.moved = false; qPinch.ids = [t1.identifier, t2.identifier];
+  qPinch.d0 = qPinchDist({ x: t1.clientX, y: t1.clientY }, { x: t2.clientX, y: t2.clientY });
   qPinch.z0 = QUIZ_PREFS.zoom || 1;
-  qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+  qSwipe.down = false; qSwipe.active = false; qSwipe.axis = '';
 }
 function qPinchEnd(blockClick) {
   if (!qPinch.on) return;
   qPinch.on = false;
+  qSwipe.down = false; qSwipe.active = false; qSwipe.axis = '';
   if (qPinch.moved) {
     saveQuizPrefs();
     if (blockClick) qSwipe.blockClickUntil = Date.now() + 450;
@@ -5782,80 +5794,88 @@ function qPinchEnd(blockClick) {
     }, 700);
   }
 }
-document.addEventListener('pointerdown', function (e) {
-  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
-  if (e.isPrimary === false) {
-    if (quizInArea(e.target)) {
-      qPts[e.pointerId] = { x: e.clientX, y: e.clientY };
-      var ids = Object.keys(qPts);
-      if (ids.length === 2) qPinchStart(ids);
-    }
+function qTouchFind(list, id) {
+  for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i];
+  return null;
+}
+function qChangedHas(list, id) {
+  list = list || [];
+  for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return true;
+  return false;
+}
+document.addEventListener('touchstart', function (e) {
+  if (!e.touches || !e.touches.length) return;
+  if (!quizInArea(e.target)) return;
+  if (e.touches.length >= 2) {
+    qPinchStart(e.touches[0], e.touches[1]);
+    if (e.cancelable) e.preventDefault();
     return;
   }
-  /* Yangi asosiy teginish — oldingi holat qolib ketmasligi uchun tozalaymiz */
-  qPts = {}; qPinch.on = false; qPinch.moved = false; qPinch.ids = [];
-  qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
-  if (quizOverlayOpen()) return;
-  if (quizInArea(e.target)) qPts[e.pointerId] = { x: e.clientX, y: e.clientY };
-  if (typeof e.button === 'number' && e.button !== 0) return;
-  if (!qSwipeCanStart(e.target)) return;
-  qSwipe.id = e.pointerId;
-  qSwipe.x = e.clientX; qSwipe.y = e.clientY;
-}, true);
-document.addEventListener('pointermove', function (e) {
-  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
-  var pt = qPts[e.pointerId];
-  if (pt) { pt.x = e.clientX; pt.y = e.clientY; }
-  if (qPinch.on && qPinch.ids.length === 2) {
-    var a = qPts[qPinch.ids[0]], b = qPts[qPinch.ids[1]];
-    if (a && b) {
-      var ratio = qPinchDist(a, b) / qPinch.d0;
-      if (Math.abs(ratio - 1) > 0.02) qPinch.moved = true;
-      if (qPinch.moved) {
-        var z = quizZoomClamp(qPinch.z0 * ratio);
-        if (Math.abs(z - (QUIZ_PREFS.zoom || 1)) > 0.004) applyQuizZoom(z, false);
+  var t = e.touches[0];
+  qPinch.on = false; qPinch.moved = false; qPinch.ids = [];
+  qSwipe.id = t.identifier;
+  qSwipe.x = t.clientX; qSwipe.y = t.clientY;
+  qSwipe.lx = t.clientX; qSwipe.ly = t.clientY;
+  qSwipe.axis = ''; qSwipe.down = true;
+  qSwipe.active = qSwipeCanStart(e.target);
+}, { passive: false });
+document.addEventListener('touchmove', function (e) {
+  if (!e.touches || !e.touches.length) return;
+  if (qPinch.on) {
+    if (e.touches.length >= 2) {
+      var a = qTouchFind(e.touches, qPinch.ids[0]), b = qTouchFind(e.touches, qPinch.ids[1]);
+      if (a && b) {
+        if (e.cancelable) e.preventDefault();
+        var ratio = qPinchDist({ x: a.clientX, y: a.clientY }, { x: b.clientX, y: b.clientY }) / qPinch.d0;
+        if (Math.abs(ratio - 1) > 0.02) qPinch.moved = true;
+        if (qPinch.moved) {
+          var z = quizZoomClamp(qPinch.z0 * ratio);
+          if (Math.abs(z - (QUIZ_PREFS.zoom || 1)) > 0.004) applyQuizZoom(z, false);
+        }
       }
     }
     return;
   }
-  if (qSwipe.id !== e.pointerId || qSwipe.fired) return;
-  var dx = e.clientX - qSwipe.x, dy = e.clientY - qSwipe.y;
+  if (!qSwipe.down || !qSwipe.active) return;
+  var t = qTouchFind(e.touches, qSwipe.id);
+  if (!t) return;
+  qSwipe.lx = t.clientX; qSwipe.ly = t.clientY;
+  var dx = t.clientX - qSwipe.x, dy = t.clientY - qSwipe.y;
   if (!qSwipe.axis) {
     if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-    if (Math.abs(dy) > Math.abs(dx)) { qSwipe.axis = 'y'; return; }
-    qSwipe.axis = 'x';
+    if (Math.abs(dx) >= Math.abs(dy) * 1.05) qSwipe.axis = 'x';
+    else if (Math.abs(dy) > Math.abs(dx) * 1.4) { qSwipe.axis = 'y'; return; }
+    else return;
   }
-  if (qSwipe.axis !== 'x') return;
-  var vw = window.innerWidth || document.documentElement.clientWidth || 360;
-  var th = Math.max(48, Math.min(90, Math.round(vw * 0.12)));
-  if (Math.abs(dx) >= th && Math.abs(dx) > Math.abs(dy) * 1.2) {
-    qSwipe.fired = true;
-    if (dx < 0) nextQ(); else prevQ();
-  }
-}, true);
-function qPointerEnd(e) {
-  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
-  if (qPts[e.pointerId]) delete qPts[e.pointerId];
-  if (qPinch.on && qPinch.ids.indexOf(e.pointerId) >= 0) {
-    qPinchEnd(e.type === 'pointerup' || e.type === 'pointercancel');
-    qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+  if (qSwipe.axis === 'x' && e.cancelable) e.preventDefault();
+}, { passive: false });
+function qTouchEnd(e) {
+  var changed = e.changedTouches || [];
+  if (qPinch.on) {
+    if (e.type === 'touchcancel' || qChangedHas(changed, qPinch.ids[0]) || qChangedHas(changed, qPinch.ids[1]) || (e.touches && e.touches.length < 2)) {
+      qPinchEnd(e.type !== 'touchcancel');
+    }
     return;
   }
-  if (qSwipe.id === e.pointerId) {
-    if (qSwipe.fired && e.type === 'pointerup') qSwipe.blockClickUntil = Date.now() + 450;
-    qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
-  }
+  if (!qSwipe.down) return;
+  if (e.type !== 'touchcancel' && !qChangedHas(changed, qSwipe.id)) return;
+  var dx = qSwipe.lx - qSwipe.x, dy = qSwipe.ly - qSwipe.y;
+  var active = qSwipe.active, axis = qSwipe.axis;
+  qSwipe.down = false; qSwipe.active = false; qSwipe.axis = '';
+  if (e.type === 'touchcancel' || !active || axis === 'y') return;
+  if (axis === '' && Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+  var vw = window.innerWidth || document.documentElement.clientWidth || 360;
+  var th = Math.max(44, Math.min(90, Math.round(vw * 0.12)));
+  if (Math.abs(dx) < th || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+  qSwipe.blockClickUntil = Date.now() + 450;
+  if (dx < 0) nextQ(); else prevQ();
 }
-document.addEventListener('pointerup', qPointerEnd, true);
-document.addEventListener('pointercancel', qPointerEnd, true);
+document.addEventListener('touchend', qTouchEnd, true);
+document.addEventListener('touchcancel', qTouchEnd, true);
 window.addEventListener('blur', function () {
-  qPts = {}; qPinch.on = false; qPinch.moved = false; qPinch.ids = [];
-  qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+  qPinch.on = false; qPinch.moved = false; qPinch.ids = [];
+  qSwipe.down = false; qSwipe.active = false; qSwipe.axis = ''; qSwipe.id = null;
 });
-/* Ikki barmoq bilan masshtablashda brauzerning o‘zi sahifani zoom qilishini va aylantirishini to‘xtatamiz */
-document.addEventListener('touchmove', function (e) {
-  if (qPinch.on && e.touches && e.touches.length >= 2) e.preventDefault();
-}, { passive: false });
 document.addEventListener('gesturestart', function (e) { if (activeView === 'quiz' && session) e.preventDefault(); }, { passive: false });
 document.addEventListener('gesturechange', function (e) { if (activeView === 'quiz' && session) e.preventDefault(); }, { passive: false });
 document.addEventListener('click', function (e) {
