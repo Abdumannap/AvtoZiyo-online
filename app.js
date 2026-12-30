@@ -1992,19 +1992,20 @@ var teacherTopicQ = '', teacherTopicFilter = '', teacherTopicTimer = null, curTe
 
 /* ---------- Test ko‘rinish sozlamalari (shrift qalinligi va o‘lchami) ---------- */
 var QUIZ_PREFS_KEY = 'avtoziyo_quiz_prefs_v1';
-var QUIZ_PREFS = { w: '600', s: 'medium', examMode: 'one' };
+var QUIZ_PREFS = { w: '600', s: 'medium', examMode: 'one', zoom: 1 };
 try {
   var qpSaved = JSON.parse(localStorage.getItem(QUIZ_PREFS_KEY) || 'null');
   if (qpSaved && /^(400|600|800)$/.test(String(qpSaved.w))) QUIZ_PREFS.w = String(qpSaved.w);
   if (qpSaved && /^(small|medium|large)$/.test(String(qpSaved.s))) QUIZ_PREFS.s = String(qpSaved.s);
   if (qpSaved && /^(one|two)$/.test(String(qpSaved.examMode))) QUIZ_PREFS.examMode = String(qpSaved.examMode);
+  if (qpSaved && isFinite(Number(qpSaved.zoom))) QUIZ_PREFS.zoom = Math.max(0.8, Math.min(2, Number(qpSaved.zoom)));
 } catch (e) {}
 function saveQuizPrefs() {
   try { localStorage.setItem(QUIZ_PREFS_KEY, JSON.stringify(QUIZ_PREFS)); } catch (e) {}
 }
 function applyQuizPrefs() {
   var shell = document.querySelector('.op-shell');
-  if (shell) { shell.setAttribute('data-fw', QUIZ_PREFS.w); shell.setAttribute('data-fs', QUIZ_PREFS.s); }
+  if (shell) { shell.setAttribute('data-fw', QUIZ_PREFS.w); shell.setAttribute('data-fs', QUIZ_PREFS.s); shell.style.setProperty('--op-zoom', String(QUIZ_PREFS.zoom || 1)); }
   /* Shrift sozlamalari ro‘yxat sahifalarida ham qo‘llanishi uchun */
   var appEl = document.getElementById('app');
   if (appEl) { appEl.setAttribute('data-fw', QUIZ_PREFS.w); appEl.setAttribute('data-fs', QUIZ_PREFS.s); }
@@ -3300,7 +3301,7 @@ function renderQuiz() {
   var prevStripScroll = prevStripEl ? prevStripEl.scrollLeft : 0;
 
   setHtml(app,
-    '<div class="quiz-container op-shell' + (fsOn ? ' fullscreen-mode' : '') + '" data-fw="' + QUIZ_PREFS.w + '" data-fs="' + QUIZ_PREFS.s + '">' +
+    '<div class="quiz-container op-shell' + (fsOn ? ' fullscreen-mode' : '') + '" data-fw="' + QUIZ_PREFS.w + '" data-fs="' + QUIZ_PREFS.s + '" style="--op-zoom:' + (QUIZ_PREFS.zoom || 1) + '">' +
       topbarHtml +
 
       '<div class="op-qstrip"><div class="op-qstrip-in" id="question-list">' + questionListHtml + '</div></div>' +
@@ -5696,20 +5697,28 @@ document.addEventListener('submit', function (e) {
   if (e.target && e.target.id === 'editq-form') { e.preventDefault(); saveQuestionEdit(e.target.getAttribute('data-qid')); }
   if (e.target && e.target.id === 'tu-user-form') { e.preventDefault(); saveTuUserForm(); }
 });
-/* ---------- Savollar orasida gorizontal surish (telefon va sensorli ekranlar) ---------- */
+/* ---------- Savollar orasida gorizontal surish va ikki barmoq bilan masshtablash ---------- */
+var QUIZ_ZOOM_MIN = 0.8, QUIZ_ZOOM_MAX = 2;
 var qSwipe = { id: null, x: 0, y: 0, axis: '', fired: false, blockClickUntil: 0 };
-function qSwipeCanStart(target) {
-  if (activeView !== 'quiz' || !session) return false;
+var qPts = {}, qPinch = { on: false, d0: 1, z0: 1, moved: false, ids: [] }, qZoomHudTimer = null;
+function quizOverlayOpen() {
   var lb = document.getElementById('op-lightbox');
-  if (lb && !lb.hasAttribute('hidden')) return false;
+  if (lb && !lb.hasAttribute('hidden')) return true;
   var sp = document.getElementById('op-settings');
-  if (sp && !sp.hasAttribute('hidden')) return false;
+  return !!(sp && !sp.hasAttribute('hidden'));
+}
+function quizInArea(target) {
+  if (activeView !== 'quiz' || !session) return false;
   if (!target || !target.closest) return false;
+  if (!target.closest('.quiz-container')) return false;
+  return !quizOverlayOpen();
+}
+function qSwipeCanStart(target) {
+  if (!quizInArea(target)) return false;
+  if (target.closest('input,textarea,select,a,.op-nav,.op-topbar,.op-qstrip,.op-study,.op-settings')) return false;
   var main = target.closest('.op-main');
-  if (!main) return false;
-  if (target.closest('input,textarea,select,a,.op-nav')) return false;
   var el = target;
-  while (el && el !== main) {
+  while (el && el !== main && !(el.classList && el.classList.contains('quiz-container'))) {
     if (el.scrollWidth > el.clientWidth + 4) {
       var ox = window.getComputedStyle(el).overflowX;
       if (ox === 'auto' || ox === 'scroll') return false;
@@ -5718,17 +5727,97 @@ function qSwipeCanStart(target) {
   }
   return true;
 }
+function quizZoomClamp(z) {
+  z = Math.round((Number(z) || 1) * 100) / 100;
+  return Math.max(QUIZ_ZOOM_MIN, Math.min(QUIZ_ZOOM_MAX, z));
+}
+function applyQuizZoom(z, save) {
+  z = quizZoomClamp(z);
+  QUIZ_PREFS.zoom = z;
+  var shells = document.querySelectorAll('.quiz-container.op-shell');
+  for (var i = 0; i < shells.length; i++) shells[i].style.setProperty('--op-zoom', String(z));
+  if (save) saveQuizPrefs();
+  showQuizZoomHud(z);
+}
+function showQuizZoomHud(z) {
+  var hud = document.getElementById('op-zoom-hud');
+  if (!hud) {
+    hud = document.createElement('div');
+    hud.id = 'op-zoom-hud';
+    hud.className = 'op-zoom-hud';
+    hud.setAttribute('aria-live', 'polite');
+    document.body.appendChild(hud);
+  }
+  hud.textContent = Math.round(z * 100) + '%';
+  hud.classList.add('on');
+  if (qZoomHudTimer) { clearTimeout(qZoomHudTimer); qZoomHudTimer = null; }
+  qZoomHudTimer = setTimeout(function () {
+    hud.classList.remove('on');
+    qZoomHudTimer = null;
+  }, 900);
+}
+function qPinchDist(a, b) {
+  var dx = a.x - b.x, dy = a.y - b.y;
+  return Math.sqrt(dx * dx + dy * dy) || 1;
+}
+function qPinchStart(ids) {
+  var a = qPts[ids[0]], b = qPts[ids[1]];
+  if (!a || !b) return;
+  qPinch.on = true; qPinch.moved = false; qPinch.ids = [Number(ids[0]), Number(ids[1])];
+  qPinch.d0 = qPinchDist(a, b);
+  qPinch.z0 = QUIZ_PREFS.zoom || 1;
+  qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+}
+function qPinchEnd(blockClick) {
+  if (!qPinch.on) return;
+  qPinch.on = false;
+  if (qPinch.moved) {
+    saveQuizPrefs();
+    if (blockClick) qSwipe.blockClickUntil = Date.now() + 450;
+    if (qZoomHudTimer) { clearTimeout(qZoomHudTimer); qZoomHudTimer = null; }
+    qZoomHudTimer = setTimeout(function () {
+      var hud = document.getElementById('op-zoom-hud');
+      if (hud) hud.classList.remove('on');
+      qZoomHudTimer = null;
+    }, 700);
+  }
+}
 document.addEventListener('pointerdown', function (e) {
-  if (qSwipe.id !== null) return;
-  if (e.isPrimary === false) return;
   if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+  if (e.isPrimary === false) {
+    if (quizInArea(e.target)) {
+      qPts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(qPts);
+      if (ids.length === 2) qPinchStart(ids);
+    }
+    return;
+  }
+  /* Yangi asosiy teginish — oldingi holat qolib ketmasligi uchun tozalaymiz */
+  qPts = {}; qPinch.on = false; qPinch.moved = false; qPinch.ids = [];
+  qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+  if (quizOverlayOpen()) return;
+  if (quizInArea(e.target)) qPts[e.pointerId] = { x: e.clientX, y: e.clientY };
   if (typeof e.button === 'number' && e.button !== 0) return;
   if (!qSwipeCanStart(e.target)) return;
   qSwipe.id = e.pointerId;
   qSwipe.x = e.clientX; qSwipe.y = e.clientY;
-  qSwipe.axis = ''; qSwipe.fired = false;
 }, true);
 document.addEventListener('pointermove', function (e) {
+  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+  var pt = qPts[e.pointerId];
+  if (pt) { pt.x = e.clientX; pt.y = e.clientY; }
+  if (qPinch.on && qPinch.ids.length === 2) {
+    var a = qPts[qPinch.ids[0]], b = qPts[qPinch.ids[1]];
+    if (a && b) {
+      var ratio = qPinchDist(a, b) / qPinch.d0;
+      if (Math.abs(ratio - 1) > 0.02) qPinch.moved = true;
+      if (qPinch.moved) {
+        var z = quizZoomClamp(qPinch.z0 * ratio);
+        if (Math.abs(z - (QUIZ_PREFS.zoom || 1)) > 0.004) applyQuizZoom(z, false);
+      }
+    }
+    return;
+  }
   if (qSwipe.id !== e.pointerId || qSwipe.fired) return;
   var dx = e.clientX - qSwipe.x, dy = e.clientY - qSwipe.y;
   if (!qSwipe.axis) {
@@ -5744,14 +5833,31 @@ document.addEventListener('pointermove', function (e) {
     if (dx < 0) nextQ(); else prevQ();
   }
 }, true);
-function qSwipeEnd(e) {
-  if (qSwipe.id !== e.pointerId) return;
-  if (qSwipe.fired && e.type === 'pointerup') qSwipe.blockClickUntil = Date.now() + 450;
-  qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+function qPointerEnd(e) {
+  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+  if (qPts[e.pointerId]) delete qPts[e.pointerId];
+  if (qPinch.on && qPinch.ids.indexOf(e.pointerId) >= 0) {
+    qPinchEnd(e.type === 'pointerup' || e.type === 'pointercancel');
+    qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+    return;
+  }
+  if (qSwipe.id === e.pointerId) {
+    if (qSwipe.fired && e.type === 'pointerup') qSwipe.blockClickUntil = Date.now() + 450;
+    qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+  }
 }
-document.addEventListener('pointerup', qSwipeEnd, true);
-document.addEventListener('pointercancel', qSwipeEnd, true);
-window.addEventListener('blur', function () { qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false; });
+document.addEventListener('pointerup', qPointerEnd, true);
+document.addEventListener('pointercancel', qPointerEnd, true);
+window.addEventListener('blur', function () {
+  qPts = {}; qPinch.on = false; qPinch.moved = false; qPinch.ids = [];
+  qSwipe.id = null; qSwipe.axis = ''; qSwipe.fired = false;
+});
+/* Ikki barmoq bilan masshtablashda brauzerning o‘zi sahifani zoom qilishini va aylantirishini to‘xtatamiz */
+document.addEventListener('touchmove', function (e) {
+  if (qPinch.on && e.touches && e.touches.length >= 2) e.preventDefault();
+}, { passive: false });
+document.addEventListener('gesturestart', function (e) { if (activeView === 'quiz' && session) e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturechange', function (e) { if (activeView === 'quiz' && session) e.preventDefault(); }, { passive: false });
 document.addEventListener('click', function (e) {
   if (Date.now() < qSwipe.blockClickUntil) {
     e.preventDefault();
