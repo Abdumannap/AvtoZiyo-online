@@ -159,7 +159,7 @@ function setHtml(el, html) {
 }
 function applyChrome() {
   var cyr = LANG === 'cyr';
-  document.title = ONLINE ? (cyr ? 'АвтоЗиё — Онлайн' : 'AvtoZiyo — Onlayn') : (cyr ? 'АвтоЗиё — Оффлайн' : 'AvtoZiyo — Offline');
+  document.title = ONLINE ? (cyr ? 'АвтоЗиё — Ҳайдовчилик тестлари' : 'AvtoZiyo — Haydovchilik testlari') : (cyr ? 'АвтоЗиё — Ҳайдовчилик тестлари (офлайн)' : 'AvtoZiyo — Haydovchilik testlari (oflayn)');
   var el;
   el = document.getElementById('brand-name'); if (el) el.textContent = cyr ? 'Авто' : 'Avto';
   el = document.getElementById('brand-em'); if (el) el.textContent = cyr ? 'Зиё' : 'Ziyo';
@@ -411,7 +411,7 @@ function toast(msg) {
 /* ---------- Store / profiles ---------- */
 var SCHEMA = (DATA.meta && DATA.meta.schema) || 1;
 var DB_KEY = 'avtoimtihon_offline_profiles_v1';
-var ROLE = null, ACTIVE = null, roleStep = 'home';
+var ROLE = null, ACTIVE = null, roleStep = 'home', loginMode = 'phone';
 var DB = loadDB();
 (function migrateStudentAttemptUsage() {
   var changed = false;
@@ -2409,6 +2409,7 @@ function renderRoleSelect() {
     '<h1>AvtoZiyo <span>kirish</span></h1>' +
     '<p>Telefon raqamingiz va parolingiz bilan kiring: talabalar test yechadi, ustozlar natijalarni kuzatadi.</p>' +
     '</section>';
+  loginMode = 'phone';
   h += renderStudentAuth();
   setHtml(app, h);
   var focusEl = document.getElementById('student-login');
@@ -2444,9 +2445,10 @@ function renderStudentAuth() {
   }
   return '<div class="auth-box panel login-card">' +
     '<h2>Kirish</h2>' +
-    '<p class="auth-sub">Telefon raqamingiz va parolingizni kiriting</p>' +
-    '<div class="reg-field"><label for="student-login">Telefon raqam</label>' +
-      '<div class="reg-control"><span class="reg-phone-prefix">+998</span><input id="student-login" type="tel" inputmode="numeric" autocomplete="username" placeholder="90 123 45 67"></div>' +
+    '<p class="auth-sub">Telefon raqamingiz yoki loginingiz va parolni kiriting</p>' +
+    '<div class="reg-field"><div class="reg-label-row"><label for="student-login" id="student-login-label">Telefon raqam</label>' +
+      '<button type="button" class="login-mode-btn" id="login-mode-btn" data-action="login-mode-toggle">Login bilan kirish</button></div>' +
+      '<div class="reg-control"><span class="reg-phone-prefix" id="student-login-prefix">+998</span><input id="student-login" type="tel" inputmode="numeric" autocomplete="username" placeholder="90 123 45 67"></div>' +
     '</div>' +
     '<div class="reg-field"><label for="student-pass">Parol</label>' +
       '<div class="reg-control has-ico">' + ic('lock', 'reg-ico') + '<input id="student-pass" type="password" placeholder="Parolingiz" autocomplete="current-password">' +
@@ -2484,6 +2486,36 @@ function phoneMatchKey(v) {
   if (d.length === 10 && d.charAt(0) === '8') return '+998' + d.slice(1);
   if (d.length === 9 && raw.length <= 12) return '+998' + d;
   return '';
+}
+
+function applyLoginMode() {
+  var input = document.getElementById('student-login');
+  if (!input) return;
+  var prefix = document.getElementById('student-login-prefix');
+  var label = document.getElementById('student-login-label');
+  var btn = document.getElementById('login-mode-btn');
+  var isLogin = loginMode === 'login';
+  input.value = '';
+  if (isLogin) {
+    input.type = 'text';
+    input.setAttribute('inputmode', 'text');
+    input.setAttribute('autocapitalize', 'none');
+    input.setAttribute('autocorrect', 'off');
+    input.setAttribute('spellcheck', 'false');
+    input.placeholder = 'Login (masalan: ustoz)';
+    if (prefix) prefix.style.display = 'none';
+    if (label) label.textContent = 'Login';
+    if (btn) btn.textContent = 'Telefon bilan kirish';
+  } else {
+    input.type = 'tel';
+    input.setAttribute('inputmode', 'numeric');
+    input.setAttribute('autocapitalize', 'off');
+    input.placeholder = '90 123 45 67';
+    if (prefix) prefix.style.display = '';
+    if (label) label.textContent = 'Telefon raqam';
+    if (btn) btn.textContent = 'Login bilan kirish';
+  }
+  input.focus();
 }
 
 function tryStudentLogin() {
@@ -5220,6 +5252,7 @@ document.addEventListener('click', function (e) {
     resetSectionAttempts(el.getAttribute('data-sid') || curSection);
   }
   else if (a === 'student-login') { tryStudentLogin(); }
+  else if (a === 'login-mode-toggle') { e.preventDefault(); loginMode = loginMode === 'login' ? 'phone' : 'login'; applyLoginMode(); }
   else if (a === 'student-register') { tryStudentRegister(); }
   else if (a === 'online-retry') {
     if (!ONLINE) return;
