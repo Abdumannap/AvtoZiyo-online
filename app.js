@@ -366,7 +366,8 @@ var ICONS = {
   car: '<path d="M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11v5h-2v-1.5H7V16H5v-5z"/><path d="M7 11h10"/><path d="M7.5 13.3h.01"/><path d="M16.5 13.3h.01"/>',
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 6.1A10.9 10.9 0 0 1 12 6c6.5 0 10 6 10 6a18.5 18.5 0 0 1-3.2 3.8"/><path d="M6.2 6.2C3.5 8 2 12 2 12s3.5 6 10 6c1.4 0 2.7-.3 3.9-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
-  grip: '<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>'
+  grip: '<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'
 };
 function ic(name, cls) {
   return '<svg class="' + (cls || 'icon') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
@@ -742,7 +743,10 @@ function onlinePushContent() {
     if (token !== online.token) return false;
     if (!res || !res.ok) {
       online.contentDirty = true;
-      if (res) onlineHandleBusinessFail(res);
+      if (res) {
+        if (res.code === 'TOO_BIG') toast('Kontent hajmi juda katta — ortiqcha rasmlarni olib tashlang yoki kichikroq rasm tanlang');
+        onlineHandleBusinessFail(res);
+      }
       return false;
     }
     online.lastContentJson = JSON.stringify(payload);
@@ -1213,7 +1217,7 @@ function onlineRestoreFromToken(s) {
       DB.data = {};
       DB.data[mapped.id] = normalizeStore(res.data || {});
       online.dataAt = res.data_updated_at || null;
-      if (res.content) applyOnlineContent(res.content, res.content_updated_at);
+      if (res.content) { applyOnlineContent(res.content, res.content_updated_at); cacheDB(); }
       else if (res.content_updated_at && !online.contentAt) onlineSetContentAt(res.content_updated_at);
       ROLE = 'student'; ACTIVE = userById(mapped.id); store = getStudentData(mapped.id);
       roleStep = 'home';
@@ -3241,11 +3245,8 @@ function nextQ() {
   } else if (session.mode === 'exam') {
     /* Imtihonda oxirgi savol — tasdiqlash nazorati */
     askFinish();
-  } else {
-    /* Boshqa testlarda oxirgi savoldan keyin “Keyingi” — 1-savolga o‘tadi */
-    session.idx = 0;
-    renderQuiz(); window.scrollTo(0, 0);
   }
+  /* Boshqa testlarda oxirgi savolda to‘xtaydi — 1-savolga qaytib o‘tmaydi */
 }
 function jumpQ(i) {
   cancelExamAdvance();
@@ -3464,7 +3465,7 @@ function renderQuiz() {
             '<nav class="op-nav' + (i === n - 1 ? ' op-nav-last' : '') + '" aria-label="Savollar navigatsiyasi">' +
               '<button type="button" class="op-nav-btn op-nav-prev" data-action="prev"' + (i === 0 ? ' disabled' : '') + '>' + ic('back') + ' Oldingi</button>' +
               ((i < n - 1 || !isExam) ? '<button type="button" class="op-nav-btn op-nav-finish" data-action="finish-quiz">' + ic('check') + ' Yakunlash</button>' : '') +
-              '<button type="button" class="op-nav-btn op-nav-next" data-action="next">' + (i < n - 1 ? 'Keyingi ' + ic('arrow') : (isExam ? 'Testni tugatish' : '1-savolga ' + ic('arrow'))) + '</button>' +
+              ((i < n - 1 || isExam) ? '<button type="button" class="op-nav-btn op-nav-next" data-action="next">' + (i < n - 1 ? 'Keyingi ' + ic('arrow') : 'Testni tugatish') + '</button>' : '') +
             '</nav>' +
           '</section>' +
           (img ? '<section class="op-right">' + imgHtml + '</section>' : '') +
@@ -4475,6 +4476,7 @@ function teacherQuestionCardHtml(qid, curTid, index, terms, pickable) {
     '<div class="opts static compact">' + opts + '</div>' +
     '<div class="tq-move-row">' +
       '<a class="btn btn-sm" href="#/t/q/' + esc(qid) + '/edit">' + ic('edit') + ' Tahrirlash</a>' +
+      '<button type="button" class="btn btn-sm tq-img-btn" data-action="t-q-img" data-qid="' + esc(qid) + '" data-tid="' + esc(cur.id) + '" title="Savol rasmini almashtirish">' + ic('image') + (img ? ' Rasmni almashtirish' : ' Rasm qo‘shish') + '</button>' +
       '<span class="tq-move-label">Mavzuni almashtirish:</span>' +
       '<select class="select t-move-select" data-qid="' + esc(qid) + '" aria-label="Savol mavzusi">' + topicSelectHtml(cur.id) + '</select>' +
       '<button type="button" class="btn btn-copy btn-sm" data-action="t-copy-q" data-qid="' + esc(qid) + '" data-tid="' + esc(cur.id) + '">' + ic('plus') + ' Nusxalash</button>' +
@@ -4596,9 +4598,10 @@ function teacherTopicsBodyHtml() {
 function renderTeacherTopics() {
   activeView = 'teacher'; setNav('t-topics');
   teacherTopicQ = '';
+  curTeacherTopic = null;
   var stats = topicMoveStats();
   setHtml(app, '<div class="page-head"><div><h1>Mavzular</h1>' +
-      '<div class="sub">Mavzularni ↑ ↓ bilan suring yoki «Belgilash» orqali kerakli joyga qo‘ying, yangi mavzu qo‘shing yoki keraksizini o‘chiring; savollarni ko‘ring, boshqa mavzuga o‘tkazing yoki nusxalang. O‘zgartirishlar avtomatik saqlanadi.</div></div>' +
+      '<div class="sub">Mavzularni ↑ ↓ bilan suring yoki «Belgilash» orqali kerakli joyga qo‘ying, yangi mavzu qo‘shing yoki keraksizini o‘chiring; savollarni tahrirlang, rasmni almashtiring, boshqa mavzuga o‘tkazing yoki nusxalang. O‘zgartirishlar avtomatik saqlanadi.</div></div>' +
       '<div class="teacher-head-actions"><a class="btn" href="#/t/new-topic">' + ic('plus') + ' Yangi mavzu</a>' +
       '<a class="btn btn-primary" href="#/t/new">' + ic('plus') + ' Yangi savol</a>' +
       '<span id="t-topics-reset-slot">' + resetMovesBtnHtml(stats.changes) + '</span></div>' +
@@ -4861,9 +4864,10 @@ function renderTeacherNewQuestion(tidArg) {
       '<div class="newq-field"><label for="nq-text">Savol matni *</label>' +
         '<textarea id="nq-text" class="input no-ico nq-textarea" rows="4" placeholder="Savol matnini to‘liq yozing...">' + esc(d.text) + '</textarea></div>' +
       '<div class="newq-field"><label for="nq-img-file">Rasm (ixtiyoriy)</label>' +
-        '<div class="nq-img-row"><input id="nq-img-file" class="nq-file" type="file" accept="image/*">' +
-          '<button type="button" class="btn btn-sm" data-action="nq-img-clear"' + (d.img ? '' : ' disabled') + '>Rasmni olib tashlash</button></div>' +
-        preview + '<small>JPG, PNG yoki WEBP. Katta rasmlar avtomatik siqiladi va brauzer xotirasida saqlanadi.</small></div>' +
+        '<div class="nq-img-row"><input id="nq-img-file" class="nq-file nq-file-hide" type="file" accept="image/*">' +
+          '<label for="nq-img-file" class="btn btn-sm nq-img-pick">' + ic('image') + (d.img ? ' Rasmni almashtirish' : ' Rasm tanlash') + '</label>' +
+          '<button type="button" class="btn btn-sm" data-action="nq-img-clear"' + (d.img ? '' : ' disabled') + '>' + ic('x') + ' Rasmni olib tashlash</button></div>' +
+        preview + '<small>JPG, PNG yoki WEBP (maks. 8 MB). Rasm avtomatik siqiladi va sayt xotirasida saqlanadi.</small></div>' +
       '<div class="newq-field"><label>Javob variantlari * <span class="nq-label-note">(to‘g‘ri javobni chapdagi belgi bilan tanlang)</span></label>' +
         '<div id="nq-options">' + optRows + '</div>' +
         '<div class="nq-opt-actions"><button type="button" class="btn btn-sm" data-action="nq-add-opt"' + (d.options.length >= 5 ? ' disabled' : '') + '>' + ic('plus') + ' Variant qo‘shish (' + d.options.length + '/5)</button></div>' +
@@ -4893,21 +4897,24 @@ function refreshNewQuestionForm() {
 }
 function compressNewQImage(src, cb) {
   /* Kichik rasmlar allaqachon yengil — qayta kodlashsiz ishlatamiz */
-  if (src.length < 500000) { cb(src); return; }
+  if (src.length < 350000) { cb(src); return; }
   var img = new Image();
   img.onload = function () {
     try {
       var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-      var maxSide = 1200;
-      var scale = Math.min(1, maxSide / Math.max(w || 1, h || 1));
-      if (scale === 1 && src.length < 600000) { cb(src); return; }
-      var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
-      var canvas = document.createElement('canvas');
-      canvas.width = cw; canvas.height = ch;
-      var ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cw, ch);
-      ctx.drawImage(img, 0, 0, cw, ch);
-      var out = canvas.toDataURL('image/jpeg', 0.82);
+      var drawJpeg = function (maxSide, quality) {
+        var scale = Math.min(1, maxSide / Math.max(w || 1, h || 1));
+        var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = cw; canvas.height = ch;
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        return canvas.toDataURL('image/jpeg', quality);
+      };
+      var out = drawJpeg(1200, 0.82);
+      if (out.length > 900000) out = drawJpeg(1000, 0.68);
+      if (out.length > 1200000) out = drawJpeg(800, 0.6);
       cb(out.length < src.length ? out : src);
     } catch (e) { cb(src); }
   };
@@ -5041,9 +5048,10 @@ function renderTeacherQuestionEdit(qid) {
       '<div class="newq-field"><label for="eq-text">Savol matni *</label>' +
         '<textarea id="eq-text" class="input no-ico nq-textarea" rows="4" placeholder="Savol matnini to‘liq yozing...">' + esc(d.text) + '</textarea></div>' +
       '<div class="newq-field"><label for="eq-img-file">Rasm (ixtiyoriy)</label>' +
-        '<div class="nq-img-row"><input id="eq-img-file" class="nq-file" type="file" accept="image/*">' +
-          '<button type="button" class="btn btn-sm" data-action="eq-img-clear"' + (d.img ? '' : ' disabled') + '>Rasmni olib tashlash</button></div>' +
-        preview + '<small>JPG, PNG yoki WEBP. Katta rasmlar avtomatik siqiladi va o‘zgarish brauzer xotirasida saqlanadi.</small></div>' +
+        '<div class="nq-img-row"><input id="eq-img-file" class="nq-file nq-file-hide" type="file" accept="image/*">' +
+          '<label for="eq-img-file" class="btn btn-sm nq-img-pick">' + ic('image') + (d.img ? ' Rasmni almashtirish' : ' Rasm tanlash') + '</label>' +
+          '<button type="button" class="btn btn-sm" data-action="eq-img-clear"' + (d.img ? '' : ' disabled') + '>' + ic('x') + ' Rasmni olib tashlash</button></div>' +
+        preview + '<small>JPG, PNG yoki WEBP (maks. 8 MB). Rasm avtomatik siqiladi va o‘zgarish sayt xotirasida saqlanadi.</small></div>' +
       '<div class="newq-field"><label>Javob variantlari * <span class="nq-label-note">(to‘g‘ri javobni chapdagi belgi bilan tanlang)</span></label>' +
         '<div id="eq-options">' + optRows + '</div>' +
         '<div class="nq-opt-actions"><button type="button" class="btn btn-sm" data-action="eq-add-opt"' + (d.options.length >= 5 ? ' disabled' : '') + '>' + ic('plus') + ' Variant qo‘shish (' + d.options.length + '/5)</button></div>' +
@@ -5091,6 +5099,68 @@ function handleEditQImage(file) {
   };
   reader.onerror = function () { toast('Rasmni o‘qishda xatolik'); };
   reader.readAsDataURL(file);
+}
+/* Ustoz panelidagi savol kartochkasidan rasmni to‘g‘ridan-to‘g‘ri almashtirish */
+function teacherQuickImageSave(qid, newImg) {
+  qid = String(qid || '');
+  if (!Q[qid] || ROLE !== 'teacher') return false;
+  var cur = Q[qid];
+  var rec = [String(cur[0] == null ? '' : cur[0]), cur[1].slice(), Number(cur[2]), String(newImg || '')];
+  if (!DB.questionEdits || typeof DB.questionEdits !== 'object' || Array.isArray(DB.questionEdits)) DB.questionEdits = {};
+  var prevHad = Object.prototype.hasOwnProperty.call(DB.questionEdits, qid), prevVal = prevHad ? DB.questionEdits[qid] : null;
+  var base = questionBaseline(qid);
+  if (base && sameQuestionRecord(rec, base)) delete DB.questionEdits[qid]; else DB.questionEdits[qid] = rec;
+  applyDbRuntime();
+  if (!saveDB()) {
+    if (!DB.questionEdits || typeof DB.questionEdits !== 'object' || Array.isArray(DB.questionEdits)) DB.questionEdits = {};
+    if (prevHad) DB.questionEdits[qid] = prevVal; else delete DB.questionEdits[qid];
+    applyDbRuntime();
+    toast('Rasmni saqlashda xatolik: xotira to‘lgan bo‘lishi mumkin');
+    return false;
+  }
+  return true;
+}
+function quickQuestionImage(qid, tid) {
+  qid = String(qid || '');
+  if (!Q[qid] || ROLE !== 'teacher') return;
+  var inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*';
+  inp.className = 'nq-file-hide';
+  inp.setAttribute('aria-hidden', 'true'); inp.tabIndex = -1;
+  document.body.appendChild(inp);
+  var done = false;
+  var cleanup = function () { if (done) return; done = true; try { if (inp.parentNode) inp.parentNode.removeChild(inp); } catch (e) {} };
+  var cleanupTimer = setTimeout(cleanup, 120000);
+  inp.addEventListener('cancel', function () { setTimeout(cleanup, 50); });
+  inp.addEventListener('change', function () {
+    var file = inp.files && inp.files[0];
+    clearTimeout(cleanupTimer);
+    cleanup();
+    if (!file) return;
+    if (file.type && !/^image\//.test(file.type)) { toast('Faqat rasm faylini tanlang'); return; }
+    if (file.size > 8 * 1024 * 1024) { toast('Rasm juda katta (maksimal 8 MB)'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      compressNewQImage(String(reader.result || ''), function (out) {
+        if (!teacherQuickImageSave(qid, out)) return;
+        toast('Rasm almashtirildi');
+        var h = location.hash || '';
+        if (h.indexOf('#/t/q/' + qid) === 0) {
+          if (h.indexOf('#/t/q/' + qid + '/edit') !== 0) renderTeacherQuestion(qid);
+          return;
+        }
+        if (/^#\/t\/topics\/[^\/?#]+/.test(h) && curTeacherTopic) { syncTeacherTopicChrome(curTeacherTopic); return; }
+        if (h.indexOf('#/t/topics') === 0) {
+          var box = document.getElementById('t-topic-results');
+          if (box) setHtml(box, teacherTopicsBodyHtml());
+          syncTeacherTopicsChrome();
+        }
+      });
+    };
+    reader.onerror = function () { toast('Rasmni o‘qishda xatolik'); };
+    reader.readAsDataURL(file);
+  });
+  inp.click();
 }
 function sameQuestionRecord(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b)) return false;
@@ -5196,6 +5266,7 @@ function renderTeacherQuestion(qid) {
     '<div class="page-head"><div><h1>Savol #' + esc(qid) + '</h1>' +
       '<div class="sub">Joriy mavzu: ' + esc(cur.name) + ' · ' + (idx + 1) + ' / ' + total + '</div></div>' +
       '<div class="teacher-head-actions"><a class="btn btn-sm" href="#/t/q/' + esc(qid) + '/edit">' + ic('edit') + ' Tahrirlash</a>' +
+      '<button type="button" class="btn btn-sm tq-img-btn" data-action="t-q-img" data-qid="' + esc(qid) + '" data-tid="' + esc(cur.id) + '" title="Savol rasmini almashtirish">' + ic('image') + (img ? ' Rasmni almashtirish' : ' Rasm qo‘shish') + '</button>' +
       '<span class="chip ' + (moved ? 'warn' : 'acc') + '">' + (moved ? 'Mavzusi o‘zgartirilgan' : 'Asl mavzusida') + '</span></div></div>' +
     '<div class="q-card teach-q">' +
       '<div class="q-meta"><span class="chip acc">Mavzu: ' + esc(cur.name) + '</span>' +
@@ -5413,6 +5484,10 @@ document.addEventListener('click', function (e) {
   else if (a === 't-q-edit') {
     var eqQid = el.getAttribute('data-qid');
     if (eqQid) location.hash = '#/t/q/' + eqQid + '/edit';
+  }
+  else if (a === 't-q-img') {
+    e.preventDefault();
+    quickQuestionImage(el.getAttribute('data-qid'), el.getAttribute('data-tid'));
   }
   else if (a === 't-topic-edit-reset') {
     e.preventDefault();

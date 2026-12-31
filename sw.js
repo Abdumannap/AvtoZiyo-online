@@ -1,12 +1,12 @@
 /* AvtoZiyo service worker — PWA o'rnatish va oflayn qobiq uchun.
    Strategiya: tarmoq birinchi (network-first), oflayn bo'lsa keshdan.
    Yangi versiya chiqqanda CACHE nomini va CORE ro'yxatini yangilang. */
-const CACHE = 'avtoziyo-shell-v8';
+const CACHE = 'avtoziyo-shell-v10';
 const CORE = [
   './',
   './index.html',
-  './style.css?v=47',
-  './app.js?v=62',
+  './style.css?v=48',
+  './app.js?v=63',
   './data.js',
   './passwords.js?v=1',
   './online-config.js',
@@ -47,7 +47,7 @@ self.addEventListener('fetch', function (e) {
 
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then(function (res) {
           if (res && res.ok) {
             const copy = res.clone();
@@ -65,7 +65,7 @@ self.addEventListener('fetch', function (e) {
   }
 
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then(function (res) {
         if (res && res.ok && res.type === 'basic') {
           const copy = res.clone();
