@@ -70,8 +70,25 @@ function newId(prefix) {
 }
 
 /* ---------- Saqlash (index.html bilan bir xil format) ---------- */
+function normalizeNotices(list) {
+  if (!Array.isArray(list)) return [];
+  var seen = {}, out = [];
+  list.forEach(function (n) {
+    if (!n || typeof n !== 'object') return;
+    var text = String(n.text || n.body || '').trim();
+    if (!text) return;
+    var id = String(n.id || '').trim();
+    var at = Number(n.at) || 0;
+    if (!id) id = 'ntc_' + (at || Date.now()) + '_' + (out.length + 1);
+    if (seen[id]) return;
+    seen[id] = 1;
+    out.push({ id: id, text: text.slice(0, 600), at: at || Date.now(), from: String(n.from || 'Ustoz').slice(0, 80) });
+  });
+  out.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+  return out.slice(0, 30);
+}
 function emptyStore() {
-  return { progress: {}, history: [], wrong: {}, solved: {}, examBest: null, schema: (DATA.meta && DATA.meta.schema) || 1 };
+  return { progress: {}, history: [], wrong: {}, solved: {}, examBest: null, notices: [], schema: (DATA.meta && DATA.meta.schema) || 1 };
 }
 function normalizeStore(o) {
   o = o || {};
@@ -81,6 +98,7 @@ function normalizeStore(o) {
     wrong: (o.wrong && typeof o.wrong === 'object') ? o.wrong : {},
     solved: (o.solved && typeof o.solved === 'object' && !Array.isArray(o.solved)) ? o.solved : {},
     examBest: (typeof o.examBest === 'number' ? o.examBest : null),
+    notices: normalizeNotices(o.notices),
     schema: (DATA.meta && DATA.meta.schema) || 1
   };
 }

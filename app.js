@@ -23,6 +23,7 @@ var online = {
   pendingFinishes: [],
   authBusy: false, profileSaving: false, userSaving: false,
   finishFlushing: false, finishFlushPromise: null,
+  msgSyncing: false, msgUnsupported: false, msgSending: false,
   tickTimer: null
 };
 if (ONLINE) { try { online.contentAt = localStorage.getItem(ONLINE_CONTENT_KEY) || null; } catch (e) {} }
@@ -375,7 +376,11 @@ var ICONS = {
   eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 6.1A10.9 10.9 0 0 1 12 6c6.5 0 10 6 10 6a18.5 18.5 0 0 1-3.2 3.8"/><path d="M6.2 6.2C3.5 8 2 12 2 12s3.5 6 10 6c1.4 0 2.7-.3 3.9-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
-  pin: '<path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>'
+  pin: '<path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.7a2 2 0 0 1-.5 2.1L8.1 9.7a16 16 0 0 0 6.2 6.2l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.8.5 2.7.6a2 2 0 0 1 1.7 2.1z"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>'
 };
 function ic(name, cls) {
   return '<svg class="' + (cls || 'icon') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
@@ -457,7 +462,24 @@ applyTopicOrder();
 rebuildTopics();
 
 function emptyStore() {
-  return { progress: {}, history: [], wrong: {}, solved: {}, examBest: null, schema: SCHEMA };
+  return { progress: {}, history: [], wrong: {}, solved: {}, examBest: null, notices: [], schema: SCHEMA };
+}
+function normalizeNotices(list) {
+  if (!Array.isArray(list)) return [];
+  var seen = {}, out = [];
+  list.forEach(function (n) {
+    if (!n || typeof n !== 'object') return;
+    var text = String(n.text || n.body || '').trim();
+    if (!text) return;
+    var id = String(n.id || '').trim();
+    var at = Number(n.at) || 0;
+    if (!id) id = 'ntc_' + (at || Date.now()) + '_' + (out.length + 1);
+    if (seen[id]) return;
+    seen[id] = 1;
+    out.push({ id: id, text: text.slice(0, 600), at: at || Date.now(), from: String(n.from || 'Ustoz').slice(0, 80) });
+  });
+  out.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+  return out.slice(0, 30);
 }
 function solvedFromLegacyProgress(progress) {
   var out = {};
@@ -491,6 +513,7 @@ function normalizeStore(o) {
     wrong: wrong,
     solved: solved,
     examBest: (typeof o.examBest === 'number' ? o.examBest : null),
+    notices: normalizeNotices(o.notices),
     schema: SCHEMA
   };
 }
@@ -1087,9 +1110,66 @@ function onlineStudentSync() {
       cacheDB();
       if (!(ROLE === 'student' && activeView === 'quiz' && session)) onlineRefreshStudentViewSoft();
     }
+    onlineSyncMessages();
     return true;
   }, function () {
     online.studentSyncing = false;
+    return false;
+  });
+}
+/* --- Ustozdan kelgan sayt xabarlari --- */
+function onlineSyncMessages() {
+  if (!ONLINE || online.msgUnsupported || online.msgSyncing || !online.token || ROLE !== 'student' || !ACTIVE) return Promise.resolve(false);
+  online.msgSyncing = true;
+  var token = online.token, uid = String(ACTIVE.id);
+  return window.AvtoZiyoOnline.call('api_student_messages', { p_token: token }).then(function (res) {
+    online.msgSyncing = false;
+    if (token !== online.token || ROLE !== 'student' || !ACTIVE || String(ACTIVE.id) !== uid) return false;
+    if (!res) return false;
+    if (!res.ok) {
+      if (res.code === 'AUTH' || res.code === 'FORBIDDEN') onlineHandleBusinessFail(res);
+      return false;
+    }
+    var list = Array.isArray(res.messages) ? res.messages : [];
+    if (!list.length) return true;
+    var ids = [], added = false;
+    list.forEach(function (m) {
+      if (!m || !m.id) return;
+      var id = String(m.id), text = String(m.text || '').trim();
+      if (!text) return;
+      ids.push(id);
+      var exists = (store.notices || []).some(function (n) { return n && String(n.id) === id; });
+      if (!exists) {
+        store.notices = Array.isArray(store.notices) ? store.notices : [];
+        store.notices.unshift({ id: id, text: text, at: Number(m.at) || Date.now(), from: String(m.from || 'Ustoz') });
+        added = true;
+      }
+    });
+    if (!ids.length) return true;
+    if (added) {
+      store.notices = normalizeNotices(store.notices);
+      DB.data[uid] = store;
+      cacheDB();
+      onlineScheduleStorePush();
+      if (!(activeView === 'quiz' && session)) {
+        onlineRefreshStudentViewSoft();
+        var newest = normalizeNotices(store.notices)[0];
+        if (newest) toast('Ustozdan yangi xabar: ' + newest.text.slice(0, 90));
+      } else {
+        toast('Ustozdan yangi xabar bor — bosh sahifada ko‘rinadi');
+      }
+    }
+    function markRead() {
+      ids.forEach(function (id) {
+        window.AvtoZiyoOnline.call('api_student_message_read', { p_token: token, p_id: id }).catch(function () {});
+      });
+    }
+    if (added) onlinePushStore().then(function (ok) { if (ok && token === online.token) markRead(); });
+    else markRead();
+    return true;
+  }, function (err) {
+    online.msgSyncing = false;
+    if (onlineMissingAddressRpc(err)) online.msgUnsupported = true;
     return false;
   });
 }
@@ -1258,6 +1338,7 @@ function onlineHandleAuthResult(res, fromRegister) {
     enterStudent(mapped.id);
     if (fromRegister) toast('Profil yaratildi');
     onlineFlushPendingFinishes();
+    onlineSyncMessages();
     return true;
   }
   if (mapped.role === 'teacher') {
@@ -1308,6 +1389,7 @@ function onlineRestoreFromToken(s) {
       renderNav();
       route();
       onlineFlushPendingFinishes();
+      onlineSyncMessages();
       return { ok: true };
     }
     upsertLocalUser(mapped);
@@ -2211,7 +2293,7 @@ function route() {
   var _pickHash = /^#\/t\/topics\/([^\/?#]+)/.exec(location.hash || '');
   if (pickQid && (!_pickHash || _pickHash[1] !== pickTid)) clearQuestionPick();
   if (pickTopicId && !/^#\/t\/topics\/?(?:[?#]|$)/.test(location.hash || '')) pickTopicId = null;
-  if (tuModal && !/^#\/t\/users(?:[?#]|$)/.test(location.hash || '')) closeTuModal();
+  if (tuModal && !/^#\/t(?:\/(?:users|s\/[^\/?#]+))?(?:[?#]|$)/.test(location.hash || '')) closeTuModal();
   if (PENDING_CUSTOM_SYNC) { PENDING_CUSTOM_SYNC = false; applyDbRuntime(); if (ROLE) renderNav(); }
   closeLightbox(false);
   closeProfileMenu();
@@ -2858,10 +2940,37 @@ function sectionStats(s) {
 function sectionIcon(s) {
   return s.group === 'tests' ? 'clipboard' : 'layers';
 }
+function studentNoticesHtml() {
+  var list = normalizeNotices(store && store.notices);
+  if (!list.length) return '';
+  return '<div class="notice-list">' + list.map(function (n) {
+    return '<div class="notice-card" role="status">' +
+      '<span class="notice-ico">' + ic('bell') + '</span>' +
+      '<div class="notice-txt"><div class="notice-meta"><b>' + esc(n.from || 'Ustoz') + '</b><span>' + esc(n.at ? fmtDate(n.at) : '') + '</span></div>' +
+        '<p>' + esc(n.text) + '</p></div>' +
+      '<button type="button" class="notice-x" data-action="notice-dismiss" data-id="' + esc(n.id) + '" title="O‘qildi" aria-label="Xabarni yopish">' + ic('x') + '</button>' +
+    '</div>';
+  }).join('') + '</div>';
+}
+function dismissStudentNotice(id) {
+  if (!id || ROLE !== 'student') return;
+  var before = normalizeNotices(store.notices);
+  var after = before.filter(function (n) { return String(n.id) !== String(id); });
+  if (after.length === before.length) return;
+  store.notices = after;
+  saveStore();
+  var card = document.querySelector('.notice-card [data-id="' + String(id).replace(/[^a-zA-Z0-9_-]/g, '') + '"]');
+  var box = card ? card.closest('.notice-card') : null;
+  if (box) {
+    var wrap = box.parentNode;
+    box.remove();
+    if (wrap && !wrap.querySelector('.notice-card')) wrap.remove();
+  }
+}
 function renderHome() {
   var wc = wrongCount();
   var totalQ = DATA.meta && DATA.meta.total ? DATA.meta.total : ALL_IDS.length;
-  var h = attemptLimitBannerHtml(ACTIVE);
+  var h = studentNoticesHtml() + attemptLimitBannerHtml(ACTIVE);
   h += '<div class="sec-title"><h2>Bo‘limlar</h2></div><div class="cards">';
   SECTIONS.forEach(function (s) {
     var st = sectionStats(s);
@@ -3889,6 +3998,11 @@ function tuPresenceTick() {
     }
   }
 }
+function tuPhoneBtnHtml(u) {
+  var p = u && u.phone ? String(u.phone).trim() : '';
+  if (!p) return '<span class="muted">—</span>';
+  return '<button type="button" class="tu-phone-link" data-action="tu-phone" data-id="' + esc(u.id) + '" title="Qo‘ng‘iroq, SMS yoki saytga xabar">' + ic('phone') + '<span>' + esc(p) + '</span></button>';
+}
 function teacherStudentRowHtml(u) {
   var blocked = !!u.blocked;
   var address = String(u.address || '').trim();
@@ -3909,7 +4023,7 @@ function teacherStudentRowHtml(u) {
     '<td class="tu-col-overall">' + tuPctChip(overall) + '</td>' +
     '<td class="tu-col-avg">' + tuPctChip(avg) + '</td>' +
     '<td class="tu-col-exam">' + tuPctChip(exam) + '</td>' +
-    '<td class="tu-col-phone">' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
+    '<td class="tu-col-phone">' + tuPhoneBtnHtml(u) + '</td>' +
   '</tr>';
 }
 function teacherRowsHtml() {
@@ -3955,7 +4069,8 @@ function renderTeacherStudent(id) {
       '<td>' + (b === null ? '<span class="chip">Boshlanmagan</span>' : roleChip(pct(b, it.qs.length))) + '</td></tr>';
   }).join('');
   setHtml(app, '<a class="back-link" href="#/t">' + ic('back') + ' Talabalar</a>' +
-    '<div class="page-head"><div><h1>' + esc(u.name) + '</h1><div class="sub">' + esc(u.group || 'Guruhsiz') + ' · ' + esc(ACTIVE.name) + ' nazorati</div></div>' + roleChip(rd.pct) + '</div>' +
+    '<div class="page-head"><div><h1>' + esc(u.name) + '</h1><div class="sub">' + esc(u.group || 'Guruhsiz') + ' · ' + esc(ACTIVE.name) + ' nazorati</div></div>' +
+      '<div class="tu-student-actions">' + (u.phone ? '<button type="button" class="btn btn-sm" data-action="tu-phone" data-id="' + esc(u.id) + '">' + ic('phone') + ' Qo‘ng‘iroq / xabar</button>' : '') + roleChip(rd.pct) + '</div></div>' +
     '<div class="stats-grid">' +
       '<div class="stat-box"><b>' + rd.pct + '%</b><span>tayyorlik</span></div>' +
       '<div class="stat-box"><b>' + hist.length + '</b><span>urinish</span></div>' +
@@ -4104,7 +4219,7 @@ function tuUserRowHtml(u, opts) {
     '</div></td>' +
     '<td class="tu-col-created">' + (u.created ? '<span class="tu-created">' + esc(fmtDate(u.created)) + '</span>' : '<span class="muted">—</span>') + '</td>' +
     '<td class="tu-col-pay">' + tuPaymentBtnHtml(u) + '</td>' +
-    '<td class="tu-col-phone">' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
+    '<td class="tu-col-phone">' + tuPhoneBtnHtml(u) + '</td>' +
     '<td class="tu-col-vip">' + (vd ? '<span class="tu-chip gold">' + ic('crown') + ' VIP · ' + vd + ' kun</span>' : '<span class="muted">—</span>') + '</td>' +
     '<td class="tu-col-acts"><div class="tu-acts">' +
       '<button type="button" class="tu-act' + (blocked ? ' cyan' : ' red') + '" data-tu-act="block" data-id="' + esc(u.id) + '" title="' + (blocked ? 'Blokdan chiqarish' : 'Bloklash') + '">' + ic(blocked ? 'unlock' : 'lock') + '<span>' + (blocked ? 'Blokdan' : 'Bloklash') + '</span></button>' +
@@ -4325,6 +4440,130 @@ function saveTuPaymentForm() {
   }
   if (tuApplyPaymentLocal(u, status, amount, !ONLINE)) tuAfterPaymentSaved(u);
   else tuPayError('Saqlashda xatolik. Brauzer xotirasini tekshiring.');
+}
+function tuContactPhone(u) {
+  return phoneMatchKey(u && u.phone) || String((u && u.phone) || '').replace(/[^\d+]/g, '');
+}
+function tuSmsHref(phone, text) {
+  var base = 'sms:' + String(phone || '');
+  var body = String(text || '').trim();
+  if (!body) return base;
+  var ua = (navigator && navigator.userAgent) || '';
+  var sep = /iPad|iPhone|iPod/.test(ua) ? '&' : '?';
+  return base + sep + 'body=' + encodeURIComponent(body);
+}
+function updateTuContactSms() {
+  var sms = document.getElementById('tu-contact-sms');
+  if (!sms || !tuModal || tuModal.mode !== 'contact') return;
+  var ta = document.getElementById('tu-contact-text');
+  var text = ta ? String(ta.value || '') : '';
+  sms.setAttribute('href', tuSmsHref(tuModal.phone, text));
+}
+function openTuContactModal(id) {
+  var u = userById(id);
+  if (!u) return;
+  if (!String(u.phone || '').trim()) { toast('Bu foydalanuvchida telefon raqam yo‘q'); return; }
+  var phone = tuContactPhone(u);
+  var isStudent = u.role === 'student';
+  tuModal = { mode: 'contact', id: id, phone: phone };
+  var presets = [
+    'Nega saytga kirmayapsan?',
+    'Iltimos, saytga kiring va testlarni davom ettiring.',
+    'Bugun darsga kirishingiz kerak.'
+  ];
+  var html = '<div class="tu-modal-backdrop" data-tu-backdrop="1">' +
+    '<div class="tu-modal tu-contact-modal" role="dialog" aria-modal="true" aria-labelledby="tu-contact-title">' +
+      '<div class="tu-modal-head"><h3 id="tu-contact-title">Bog‘lanish — ' + esc(u.name) + '</h3>' +
+        '<button type="button" class="tu-x" data-tu-close aria-label="Yopish">×</button></div>' +
+      '<form class="tu-form" id="tu-contact-form" novalidate>' +
+        '<div class="tu-contact-user">' + ic('user') + '<span>' + esc(u.name) + '</span><b>' + esc(u.phone || '') + '</b></div>' +
+        '<div class="tu-contact-grid">' +
+          '<a class="tu-contact-act call" id="tu-contact-call" href="' + esc('tel:' + phone) + '">' + ic('phone') +
+            '<span><b>Qo‘ng‘iroq qilish</b><small>' + esc(u.phone || '') + '</small></span></a>' +
+          '<a class="tu-contact-act sms" id="tu-contact-sms" href="' + esc(tuSmsHref(phone, '')) + '">' + ic('message') +
+            '<span><b>SMS yuborish</b><small>Xabar matni bilan ochiladi</small></span></a>' +
+        '</div>' +
+        (isStudent
+          ? '<div class="tu-field tu-contact-msg"><label for="tu-contact-text">Xabar matni (SMS va sayt uchun)</label>' +
+              '<textarea id="tu-contact-text" maxlength="500" rows="3" placeholder="Masalan: Nega saytga kirmayapsan?"></textarea>' +
+              '<small>SMS ilovasi shu matn bilan ochiladi. «Saytga yuborish» bosilsa, talaba saytga kirganda xabar ko‘rinadi.</small></div>' +
+            '<div class="tu-presets" aria-label="Tayyor xabarlar">' +
+              presets.map(function (t) { return '<button type="button" class="tu-preset" data-tu-preset="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') +
+            '</div>' +
+            '<p class="tu-form-error" id="tu-contact-error" hidden></p>' +
+            '<div class="tu-modal-foot">' +
+              '<span class="tu-spacer"></span>' +
+              '<button type="button" class="btn btn-sm" data-tu-close>Yopish</button>' +
+              '<button type="submit" class="btn btn-primary btn-sm" id="tu-contact-send">' + ic('send') + ' Saytga yuborish</button>' +
+            '</div>'
+          : '<p class="hint">Sayt xabari faqat talabalarga yuboriladi. Qo‘ng‘iroq yoki SMS dan foydalanishingiz mumkin.</p>' +
+            '<div class="tu-modal-foot"><span class="tu-spacer"></span><button type="button" class="btn btn-sm" data-tu-close>Yopish</button></div>') +
+      '</form>' +
+    '</div></div>';
+  var root = ensureTuModalRoot();
+  root.innerHTML = html;
+  if (LANG === 'cyr') trSubtree(root);
+  document.body.classList.add('tu-modal-open');
+}
+function tuContactError(msg) {
+  var el = document.getElementById('tu-contact-error');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+function sendTuContactNotice() {
+  if (!tuModal || tuModal.mode !== 'contact') return;
+  var u = userById(tuModal.id);
+  if (!u) { closeTuModal(); return; }
+  var ta = document.getElementById('tu-contact-text');
+  var text = ta ? String(ta.value || '').trim() : '';
+  tuContactError('');
+  if (!text) { tuContactError('Xabar matnini kiriting'); if (ta) ta.focus(); return; }
+  if (text.length > 500) { tuContactError('Xabar 500 belgidan oshmasin'); if (ta) ta.focus(); return; }
+  var btn = document.getElementById('tu-contact-send');
+  if (ONLINE) {
+    if (online.msgUnsupported) {
+      tuContactError('Serverda xabarnoma moduli hali o‘rnatilmagan. supabase/patch_messages.sql ni ishga tushiring.');
+      return;
+    }
+    if (online.msgSending) return;
+    online.msgSending = true;
+    if (btn) btn.disabled = true;
+    window.AvtoZiyoOnline.call('api_staff_send_message', {
+      p_token: online.token, p_user_id: tuModal.id, p_text: text
+    }).then(function (res) {
+      online.msgSending = false;
+      if (btn) btn.disabled = false;
+      if (!res) { tuContactError('Serverdan javob kelmadi'); return; }
+      if (!res.ok) {
+        if (res.code === 'AUTH' || res.code === 'FORBIDDEN') { onlineHandleBusinessFail(res); return; }
+        tuContactError(onlineErrMsg(res.code, 'Xabarni yuborishda xatolik'));
+        return;
+      }
+      closeTuModal();
+      toast('Xabar saytga yuborildi: ' + u.name);
+    }, function (err) {
+      online.msgSending = false;
+      if (btn) btn.disabled = false;
+      if (onlineMissingAddressRpc(err)) {
+        online.msgUnsupported = true;
+        tuContactError('Serverda xabarnoma moduli hali o‘rnatilmagan. supabase/patch_messages.sql ni ishga tushiring.');
+        return;
+      }
+      tuContactError(onlineErrorText(err, 'Xabarni yuborishda xatolik'));
+    });
+    return;
+  }
+  var st = getStudentData(u.id);
+  var prev = st.notices;
+  st.notices = normalizeNotices([{ id: newId('ntc_'), text: text, at: Date.now(), from: (ACTIVE && ACTIVE.name) || 'Ustoz' }].concat(st.notices || []));
+  if (!saveDB()) {
+    st.notices = prev;
+    tuContactError('Saqlashda xatolik. Brauzer xotirasini tekshiring.');
+    return;
+  }
+  closeTuModal();
+  toast('Xabar talabaning saytiga yuborildi');
 }
 function openTuModal(mode, id) {
   var u = id ? userById(id) : null;
@@ -5749,6 +5988,14 @@ document.addEventListener('click', function (e) {
     // Future: bookmark functionality
     toast('Belgilash funksiyasi yaqin orada qo‘shiladi'); 
   }
+  else if (a === 'tu-phone') {
+    e.preventDefault();
+    openTuContactModal(el.getAttribute('data-id'));
+  }
+  else if (a === 'notice-dismiss') {
+    e.preventDefault();
+    dismissStudentNotice(el.getAttribute('data-id'));
+  }
   else if (a === 'finish-quiz') { askFinish(); }
   else if (a === 'report-error') { 
     toast('Xatolik xabari yuborish funksiyasi yaqin orada qo‘shiladi'); 
@@ -6191,6 +6438,16 @@ document.addEventListener('click', function (e) {
   if (!t || !t.closest) return;
   if (t.getAttribute && t.getAttribute('data-tu-backdrop')) { closeTuModal(); return; }
   if (t.closest('[data-tu-close]')) { closeTuModal(); return; }
+  var presetBtn = t.closest('[data-tu-preset]');
+  if (presetBtn) {
+    var pta = document.getElementById('tu-contact-text');
+    if (pta) {
+      pta.value = presetBtn.getAttribute('data-tu-preset') || '';
+      updateTuContactSms();
+      pta.focus();
+    }
+    return;
+  }
   var el = t.closest('[data-tu-act]');
   if (!el) return;
   var act = el.getAttribute('data-tu-act');
@@ -6241,6 +6498,8 @@ document.addEventListener('input', function (e) {
     if (!/[a-zA-Zа-яА-Я]/.test(e.target.value)) e.target.value = formatUzPhone(e.target.value);
   } else if (e.target.id === 'tu-f-phone' && e.target.classList && e.target.classList.contains('tu-phone-local')) {
     e.target.value = formatUzPhone(e.target.value);
+  } else if (e.target && e.target.id === 'tu-contact-text') {
+    updateTuContactSms();
   } else if (e.target.id === 'sec-filter' && curSection) {
     filters[curSection] = e.target.value;
     renderSectionItems(curSection);
@@ -6329,6 +6588,7 @@ document.addEventListener('submit', function (e) {
   if (e.target && e.target.id === 'editq-form') { e.preventDefault(); saveQuestionEdit(e.target.getAttribute('data-qid')); }
   if (e.target && e.target.id === 'tu-user-form') { e.preventDefault(); saveTuUserForm(); }
   if (e.target && e.target.id === 'tu-pay-form') { e.preventDefault(); saveTuPaymentForm(); }
+  if (e.target && e.target.id === 'tu-contact-form') { e.preventDefault(); sendTuContactNotice(); }
 });
 /* ---------- Savollar orasida gorizontal surish va ikki barmoq bilan masshtablash ---------- */
 var QUIZ_ZOOM_MIN = 0.8, QUIZ_ZOOM_MAX = 2;
