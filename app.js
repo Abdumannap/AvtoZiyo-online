@@ -3816,12 +3816,32 @@ function teacherFilteredStudents() {
     return !q || norm([u.name, u.login, u.phone, u.address || '', u.group || ''].join(' ')).indexOf(q) >= 0;
   });
 }
+function teacherStudentRowHtml(u) {
+  var vd = vipDaysLeft(u), blocked = !!u.blocked;
+  var address = String(u.address || '').trim();
+  var subline = address || 'Manzil kiritilmagan';
+  var avg = tuAvgPct(u), last = tuLastActivity(u);
+  return '<tr class="rowlink' + (blocked ? ' tu-row-blocked' : '') + '" data-action="teacher-student" data-id="' + esc(u.id) + '">' +
+    '<td><div class="tu-user">' +
+      '<span class="tu-ava student" title="Rol: Talaba" aria-label="Rol: Talaba">T</span>' +
+      '<div class="tu-user-info"><b>' + esc(u.name) + (blocked ? ' <span class="tu-chip blocked">Bloklangan</span>' : '') + '</b>' +
+        '<small' + (address ? ' class="tu-addr" title="' + esc(address) + '"' : ' class="tu-no-addr"') + '>' +
+          (address ? ic('pin', 'tu-pin') : '') + '<span>' + esc(subline) + (u.group ? ' · ' + esc(u.group) : '') + '</span>' +
+        '</small></div>' +
+    '</div></td>' +
+    '<td class="tu-col-phone">' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
+    '<td class="tu-col-vip">' + (vd ? '<span class="tu-chip gold">' + ic('crown') + ' VIP · ' + vd + ' kun</span>' : '<span class="muted">—</span>') + '</td>' +
+    '<td class="tu-col-avg">' + tuPctChip(avg) + '</td>' +
+    '<td class="tu-col-last">' + (last ? esc(tuFmtWhen(last)) : '—') + '</td>' +
+  '</tr>';
+}
 function teacherRowsHtml() {
   var list = teacherFilteredStudents();
   if (!list.length) return '<div class="tu-empty">' + ic('users') + '<div>Talaba topilmadi. «Foydalanuvchilar» bo‘limidan yangi talaba qo‘shishingiz mumkin.</div></div>';
-  return '<div class="table-wrap"><table class="table tu-table"><thead><tr>' +
-    '<th>Foydalanuvchi</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th><th class="tu-col-acts">Amallar</th>' +
-    '</tr></thead><tbody>' + list.map(function (u) { return tuUserRowHtml(u, { rowAction: true }); }).join('') + '</tbody></table></div>';
+  return '<div class="table-wrap"><table class="table tu-table tu-teacher-table"><thead><tr>' +
+    '<th>Foydalanuvchi</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th>' +
+    '<th class="tu-col-avg">O‘rtacha %</th><th class="tu-col-last">Oxirgi faollik</th>' +
+    '</tr></thead><tbody>' + list.map(teacherStudentRowHtml).join('') + '</tbody></table></div>';
 }
 function renderTeacherHome() {
   activeView = 'teacher'; setNav('t-home');

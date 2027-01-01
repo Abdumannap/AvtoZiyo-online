@@ -1011,7 +1011,7 @@ body.op-zoom-open{overflow:hidden}
 .tu-table th:first-child,.tu-table td:first-child{padding-left:14px}
 .tu-table th:first-child{width:100%}
 .tu-table th:last-child,.tu-table td:last-child{padding-right:14px;text-align:right}
-.tu-table .tu-col-phone,.tu-table .tu-col-vip,.tu-table .tu-col-acts{width:1%;white-space:nowrap}
+.tu-table .tu-col-phone,.tu-table .tu-col-vip,.tu-table .tu-col-acts,.tu-table .tu-col-avg,.tu-table .tu-col-last{width:1%;white-space:nowrap}
 .tu-row-blocked td{background:rgba(251,113,133,.045)}
 .tu-nowrap{white-space:nowrap}
 .tu-user{display:flex;align-items:center;gap:10px;min-width:210px;max-width:420px}
@@ -1075,6 +1075,11 @@ body.tu-modal-open{overflow:hidden}
   .tu-table td:nth-child(2){grid-area:phone;color:var(--muted);font-size:13px}
   .tu-table td:nth-child(3){grid-area:vip;text-align:right!important}
   .tu-table td:nth-child(4){grid-area:acts}
+  .tu-teacher-table tr{grid-template-areas:"user vip" "phone phone" "avg last"}
+  .tu-teacher-table td:nth-child(4){grid-area:avg;text-align:left!important}
+  .tu-teacher-table td:nth-child(5){grid-area:last;text-align:right!important}
+  .tu-teacher-table td:nth-child(4)::before{content:"O‘rtacha: ";color:var(--dim);font-size:12px}
+  .tu-teacher-table td:nth-child(5)::before{content:"Oxirgi faollik: ";color:var(--dim);font-size:12px}
   .tu-user{min-width:0;max-width:100%}
   .tu-table .tu-user small{max-width:none}
   .tu-acts{flex-wrap:wrap;justify-content:flex-start}
