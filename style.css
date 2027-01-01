@@ -1067,6 +1067,11 @@ body.op-zoom-open{overflow:hidden}
 .tu-nowrap{white-space:nowrap}
 .tu-user{display:flex;align-items:center;gap:10px;min-width:210px;max-width:420px}
 .tu-user-info{min-width:0}
+.tu-online-dot{width:9px;height:9px;border-radius:50%;flex:0 0 9px;margin-left:auto;display:inline-block;animation:tuDotPulse 2.2s ease-in-out infinite}
+.tu-online-dot.online{background:#34d399;box-shadow:0 0 0 2px rgba(52,211,153,.18),0 0 9px 1px rgba(52,211,153,.9)}
+.tu-online-dot.offline{background:#fb7185;box-shadow:0 0 0 2px rgba(251,113,133,.16),0 0 9px 1px rgba(251,113,133,.8)}
+@keyframes tuDotPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.18);opacity:.78}}
+@media (prefers-reduced-motion: reduce){.tu-online-dot{animation:none}}
 .tu-ava{width:34px;height:34px;border-radius:50%;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;line-height:1;color:#fff;background:linear-gradient(135deg,#2563eb,#38bdf8);box-shadow:0 0 0 2px rgba(56,189,248,.16)}
 .tu-ava.teacher{background:linear-gradient(135deg,#7c3aed,#a78bfa);box-shadow:0 0 0 2px rgba(167,139,250,.18)}
 .tu-ava.admin{background:linear-gradient(135deg,#059669,#4ade80);color:#052e1c;box-shadow:0 0 0 2px rgba(74,222,128,.16)}

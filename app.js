@@ -3866,6 +3866,29 @@ function teacherFilteredStudents() {
     return (Number(b.created) || 0) - (Number(a.created) || 0) || String(a.name || '').localeCompare(String(b.name || ''), 'uz');
   });
 }
+var TU_PRESENCE_MS = 3 * 60 * 1000;
+function tuPresenceOnline(ts) {
+  ts = Number(ts) || 0;
+  return !!ts && (Date.now() - ts) <= TU_PRESENCE_MS;
+}
+function tuPresenceDotHtml(u) {
+  var ts = Number(u && u.lastSeen) || 0, on = tuPresenceOnline(ts);
+  var label = on ? 'Hozir saytda' : 'Saytda emas';
+  return '<span class="tu-online-dot ' + (on ? 'online' : 'offline') + '" data-seen="' + ts + '" role="img" title="' + label + '" aria-label="' + label + '"></span>';
+}
+function tuPresenceTick() {
+  var els = document.querySelectorAll('.tu-online-dot[data-seen]');
+  for (var i = 0; i < els.length; i++) {
+    var el = els[i], on = tuPresenceOnline(el.getAttribute('data-seen'));
+    if (on !== el.classList.contains('online')) {
+      el.classList.toggle('online', on);
+      el.classList.toggle('offline', !on);
+      var label = on ? 'Hozir saytda' : 'Saytda emas';
+      el.title = label;
+      el.setAttribute('aria-label', label);
+    }
+  }
+}
 function teacherStudentRowHtml(u) {
   var blocked = !!u.blocked;
   var address = String(u.address || '').trim();
@@ -3879,6 +3902,7 @@ function teacherStudentRowHtml(u) {
         '<small' + (address ? ' class="tu-addr" title="' + esc(address) + '"' : ' class="tu-no-addr"') + '>' +
           (address ? ic('pin', 'tu-pin') : '') + '<span>' + esc(subline) + (u.group ? ' · ' + esc(u.group) : '') + '</span>' +
         '</small></div>' +
+      tuPresenceDotHtml(u) +
     '</div></td>' +
     '<td class="tu-col-last">' + (last ? esc(tuFmtWhen(last)) : '—') + '</td>' +
     '<td class="tu-col-daily">' + tuPctChip(daily) + '</td>' +
@@ -6786,6 +6810,7 @@ window.AvtoZiyo = {
   },
   getSession: function () { return session; },
   getStore: function () { return store; },
+  presenceTick: tuPresenceTick,
   fullscreenMode: false,
   toggleFullscreen: function () {
     this.fullscreenMode = !this.fullscreenMode;
@@ -6811,6 +6836,7 @@ if (!ROLE && /\/admin\/?$/i.test(location.pathname)) {
   location.replace(location.pathname.replace(/\/+$/, '') + '.html' + location.search + location.hash);
   return;
 }
+setInterval(tuPresenceTick, 15000);
 /* Oldingi sessiyani tiklash (sahifa yangilanishi yoki back/forward dan keyin) */
 if (ONLINE) {
   onlineBoot();
