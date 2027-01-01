@@ -3850,10 +3850,11 @@ function teacherFilteredStudents() {
   });
 }
 function teacherStudentRowHtml(u) {
-  var vd = vipDaysLeft(u), blocked = !!u.blocked;
+  var blocked = !!u.blocked;
   var address = String(u.address || '').trim();
   var subline = address || 'Manzil kiritilmagan';
-  var avg = tuAvgPct(u), last = tuLastActivity(u);
+  var last = tuLastActivity(u);
+  var daily = tuDailyPct(u), overall = tuOverallPct(u), avg = tuAvgPct(u), exam = tuExamPct(u);
   return '<tr class="rowlink' + (blocked ? ' tu-row-blocked' : '') + '" data-action="teacher-student" data-id="' + esc(u.id) + '">' +
     '<td><div class="tu-user">' +
       '<span class="tu-ava student" title="Rol: Talaba" aria-label="Rol: Talaba">T</span>' +
@@ -3862,18 +3863,21 @@ function teacherStudentRowHtml(u) {
           (address ? ic('pin', 'tu-pin') : '') + '<span>' + esc(subline) + (u.group ? ' · ' + esc(u.group) : '') + '</span>' +
         '</small></div>' +
     '</div></td>' +
-    '<td class="tu-col-phone">' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
-    '<td class="tu-col-vip">' + (vd ? '<span class="tu-chip gold">' + ic('crown') + ' VIP · ' + vd + ' kun</span>' : '<span class="muted">—</span>') + '</td>' +
-    '<td class="tu-col-avg">' + tuPctChip(avg) + '</td>' +
     '<td class="tu-col-last">' + (last ? esc(tuFmtWhen(last)) : '—') + '</td>' +
+    '<td class="tu-col-daily">' + tuPctChip(daily) + '</td>' +
+    '<td class="tu-col-overall">' + tuPctChip(overall) + '</td>' +
+    '<td class="tu-col-avg">' + tuPctChip(avg) + '</td>' +
+    '<td class="tu-col-exam">' + tuPctChip(exam) + '</td>' +
+    '<td class="tu-col-phone">' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
   '</tr>';
 }
 function teacherRowsHtml() {
   var list = teacherFilteredStudents();
   if (!list.length) return '<div class="tu-empty">' + ic('users') + '<div>Talaba topilmadi. «Foydalanuvchilar» bo‘limidan yangi talaba qo‘shishingiz mumkin.</div></div>';
   return '<div class="table-wrap"><table class="table tu-table tu-teacher-table"><thead><tr>' +
-    '<th>Foydalanuvchi</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th>' +
-    '<th class="tu-col-avg">O‘rtacha %</th><th class="tu-col-last">Oxirgi faollik</th>' +
+    '<th>Foydalanuvchi</th><th class="tu-col-last">Oxirgi faollik</th><th class="tu-col-daily">Bir kunlik %</th>' +
+    '<th class="tu-col-overall">Umumiy %</th><th class="tu-col-avg">O‘rtacha %</th>' +
+    '<th class="tu-col-exam">Imtihon %</th><th class="tu-col-phone">Telefon</th>' +
     '</tr></thead><tbody>' + list.map(teacherStudentRowHtml).join('') + '</tbody></table></div>';
 }
 function renderTeacherHome() {
@@ -3951,6 +3955,28 @@ function tuAvgPct(u) {
   var sum = 0, cnt = 0;
   h.forEach(function (x) { if (x) { sum += tuEntryPct(x); cnt++; } });
   return cnt ? Math.round(sum / cnt) : null;
+}
+function tuDailyPct(u) {
+  var sumC = 0, sumT = 0;
+  tuUserHistory(u).forEach(function (x) {
+    if (!x || !x.date || !sameDay(x.date, Date.now())) return;
+    var total = Number(x.total) || 0, correct = Number(x.correct) || 0;
+    if (total > 0) { sumC += Math.max(0, Math.min(correct, total)); sumT += total; }
+  });
+  return sumT ? pct(sumC, sumT) : null;
+}
+function tuOverallPct(u) {
+  if (!u) return null;
+  if (!tuUserHistory(u).length) return null;
+  return readinessOf(u.id).pct;
+}
+function tuExamPct(u) {
+  var exams = tuUserHistory(u).filter(function (x) { return x && x.mode === 'exam'; })
+    .slice().sort(function (a, b) { return (Number(b.date) || 0) - (Number(a.date) || 0); }).slice(0, 5);
+  if (!exams.length) return null;
+  var sum = 0;
+  exams.forEach(function (x) { sum += tuEntryPct(x); });
+  return Math.round(sum / exams.length);
 }
 function tuLastActivity(u) {
   var last = u && u.lastSeen ? u.lastSeen : 0;

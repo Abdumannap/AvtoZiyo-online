@@ -1049,12 +1049,14 @@ body.op-zoom-open{overflow:hidden}
 .tu-users-table th:nth-child(4){width:15%}
 .tu-users-table th:nth-child(5){width:15%}
 .tu-users-table th:nth-child(6){width:20%}
-.tu-teacher-table th:nth-child(1){width:20%}
-.tu-teacher-table th:nth-child(2){width:20%}
-.tu-teacher-table th:nth-child(3){width:20%}
-.tu-teacher-table th:nth-child(4){width:20%}
-.tu-teacher-table th:nth-child(5){width:20%}
-.tu-table .tu-col-created,.tu-table .tu-col-phone,.tu-table .tu-col-vip,.tu-table .tu-col-avg,.tu-table .tu-col-last{white-space:nowrap}
+.tu-teacher-table th:nth-child(1){width:22%}
+.tu-teacher-table th:nth-child(2){width:13%}
+.tu-teacher-table th:nth-child(3){width:13%}
+.tu-teacher-table th:nth-child(4){width:13%}
+.tu-teacher-table th:nth-child(5){width:13%}
+.tu-teacher-table th:nth-child(6){width:13%}
+.tu-teacher-table th:nth-child(7){width:13%}
+.tu-table .tu-col-created,.tu-table .tu-col-phone,.tu-table .tu-col-vip,.tu-table .tu-col-avg,.tu-table .tu-col-last,.tu-table .tu-col-daily,.tu-table .tu-col-overall,.tu-table .tu-col-exam{white-space:nowrap}
 .tu-created{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tu-pay-btn{display:inline-flex;align-items:center;justify-content:center;padding:4px 9px;border-radius:999px;font-size:11.5px;font-weight:800;border:1px solid transparent;cursor:pointer;white-space:normal;text-align:center;line-height:1.35;transition:.15s;max-width:100%}
 .tu-pay-btn:hover{filter:brightness(1.12);transform:translateY(-1px)}
@@ -1148,13 +1150,20 @@ body.tu-modal-open{overflow:hidden}
   .tu-table td:nth-child(6){grid-area:acts}
   .tu-table .tu-col-created{color:var(--muted);font-size:13px;white-space:normal}
   .tu-table .tu-col-created::before{content:"Ro‘yxatdan o‘tgan: ";color:var(--dim);font-size:12px}
-  .tu-teacher-table tr{grid-template-areas:"user vip" "phone phone" "avg last"}
-  .tu-teacher-table td:nth-child(2){grid-area:phone;color:var(--muted);font-size:13px}
-  .tu-teacher-table td:nth-child(3){grid-area:vip;text-align:right!important}
-  .tu-teacher-table td:nth-child(4){grid-area:avg;text-align:left!important}
-  .tu-teacher-table td:nth-child(5){grid-area:last;text-align:right!important}
-  .tu-teacher-table td:nth-child(4)::before{content:"O‘rtacha: ";color:var(--dim);font-size:12px}
-  .tu-teacher-table td:nth-child(5)::before{content:"Oxirgi faollik: ";color:var(--dim);font-size:12px}
+  .tu-teacher-table tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"user user" "last last" "daily overall" "avg exam" "phone phone"}
+  .tu-teacher-table td:nth-child(1){grid-area:user}
+  .tu-teacher-table td:nth-child(2){grid-area:last;color:var(--muted);font-size:13px}
+  .tu-teacher-table td:nth-child(3){grid-area:daily;text-align:left!important}
+  .tu-teacher-table td:nth-child(4){grid-area:overall;text-align:left!important}
+  .tu-teacher-table td:nth-child(5){grid-area:avg;text-align:left!important}
+  .tu-teacher-table td:nth-child(6){grid-area:exam;text-align:left!important}
+  .tu-teacher-table td:nth-child(7){grid-area:phone;color:var(--muted);font-size:13px}
+  .tu-teacher-table td:nth-child(2)::before{content:"Oxirgi faollik: ";color:var(--dim);font-size:12px}
+  .tu-teacher-table td:nth-child(3)::before{content:"Bir kunlik: ";color:var(--dim);font-size:12px}
+  .tu-teacher-table td:nth-child(4)::before{content:"Umumiy: ";color:var(--dim);font-size:12px}
+  .tu-teacher-table td:nth-child(5)::before{content:"O‘rtacha: ";color:var(--dim);font-size:12px}
+  .tu-teacher-table td:nth-child(6)::before{content:"Imtihon: ";color:var(--dim);font-size:12px}
+  .tu-teacher-table td:nth-child(7)::before{content:"Telefon: ";color:var(--dim);font-size:12px}
   .tu-user{min-width:0;max-width:100%}
   .tu-table .tu-user small{max-width:none}
   .tu-acts{flex-wrap:wrap;justify-content:flex-start}
