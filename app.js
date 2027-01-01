@@ -457,7 +457,7 @@ applyTopicOrder();
 rebuildTopics();
 
 function emptyStore() {
-  return { progress: {}, history: [], wrong: {}, examBest: null, schema: SCHEMA };
+  return { progress: {}, history: [], wrong: {}, solved: {}, examBest: null, schema: SCHEMA };
 }
 function normalizeStore(o) {
   o = o || {};
@@ -474,6 +474,7 @@ function normalizeStore(o) {
     progress: o.progress || {},
     history: o.history || [],
     wrong: wrong,
+    solved: (o.solved && typeof o.solved === 'object' && !Array.isArray(o.solved)) ? o.solved : {},
     examBest: (typeof o.examBest === 'number' ? o.examBest : null),
     schema: SCHEMA
   };
@@ -2298,13 +2299,11 @@ function sameDay(a, b) {
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
 }
 function readinessOf(id) {
-  var st = getStudentData(id), sec = SEC.topics3, best = 0, total = 0, seen = {};
-  if (!sec) return { best: 0, total: 0, pct: 0 };
-  sec.items.forEach(function (it) {
-    it.qs.forEach(function (qid) { if (!seen[qid]) { seen[qid] = 1; total++; } });
-    var p = st.progress[it.id];
-    if (p && typeof p.best === 'number') best += Math.max(0, Math.min(p.best, it.qs.length));
-  });
+  var st = getStudentData(id), total = (DATA.meta && DATA.meta.total) ? DATA.meta.total : ALL_IDS.length;
+  if (!total) return { best: 0, total: 0, pct: 0 };
+  var solved = (st && st.solved && typeof st.solved === 'object') ? st.solved : {};
+  var best = 0;
+  ALL_IDS.forEach(function (qid) { if (solved[qid]) best++; });
   if (best > total) best = total;
   return { best: best, total: total, pct: pct(best, total) };
 }
@@ -3428,10 +3427,11 @@ function finishQuiz(auto) {
   if (!session) return;
   var prevStoreJson = ONLINE ? JSON.stringify(store) : null;
   var s = session, correct = 0, wrongQids = [], unanswered = [];
+  if (!store.solved || typeof store.solved !== 'object') store.solved = {};
   s.qids.forEach(function (qid, i) {
     var j = s.answers[i], c = Q[qid][2];
     if (j === null) unanswered.push(qid);
-    if (j === c) correct++; else wrongQids.push(qid);
+    if (j === c) { correct++; store.solved[qid] = 1; } else wrongQids.push(qid);
   });
   var total = s.qids.length, percent = pct(correct, total);
   var dur = Math.round((Date.now() - s.startedAt) / 1000);
@@ -3924,7 +3924,7 @@ function renderTeacherStudent(id) {
     '</div>' +
     '<div class="panel"><div class="panel-head"><h2>Tayyorlik</h2><span class="chip acc">' + rd.best + ' / ' + rd.total + ' savol</span></div>' +
       '<div class="pbar big"><i style="width:' + rd.pct + '%"></i></div>' +
-      '<p class="hint">Mavzu testlaridagi eng yaxshi natijalar asosida hisoblanadi. 100% — barcha ' + rd.total + ' savol bo‘yicha eng yaxshi natija.</p></div>' +
+      '<p class="hint">To‘g‘ri yechilgan savollar asosida hisoblanadi. 100% — barcha ' + rd.total + ' savol to‘liq yashil bo‘lganda.</p></div>' +
     '<div class="panel"><div class="panel-head"><h2>Test natijalari</h2><span class="chip">' + hist.length + ' ta</span></div>' +
       attemptTableHtml(hist.map(function (x) { return { user: u, h: x }; }), false) + '</div>' +
     '<div class="panel"><div class="panel-head"><h2>Mavzular bo‘yicha</h2></div>' +
@@ -3966,8 +3966,7 @@ function tuDailyPct(u) {
   return sumT ? pct(sumC, sumT) : null;
 }
 function tuOverallPct(u) {
-  if (!u) return null;
-  if (!tuUserHistory(u).length) return null;
+  if (!u) return 0;
   return readinessOf(u.id).pct;
 }
 function tuExamPct(u) {

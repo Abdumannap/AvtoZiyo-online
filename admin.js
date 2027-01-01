@@ -71,7 +71,7 @@ function newId(prefix) {
 
 /* ---------- Saqlash (index.html bilan bir xil format) ---------- */
 function emptyStore() {
-  return { progress: {}, history: [], wrong: {}, examBest: null, schema: (DATA.meta && DATA.meta.schema) || 1 };
+  return { progress: {}, history: [], wrong: {}, solved: {}, examBest: null, schema: (DATA.meta && DATA.meta.schema) || 1 };
 }
 function normalizeStore(o) {
   o = o || {};
@@ -79,6 +79,7 @@ function normalizeStore(o) {
     progress: (o.progress && typeof o.progress === 'object') ? o.progress : {},
     history: Array.isArray(o.history) ? o.history : [],
     wrong: (o.wrong && typeof o.wrong === 'object') ? o.wrong : {},
+    solved: (o.solved && typeof o.solved === 'object' && !Array.isArray(o.solved)) ? o.solved : {},
     examBest: (typeof o.examBest === 'number' ? o.examBest : null),
     schema: (DATA.meta && DATA.meta.schema) || 1
   };
