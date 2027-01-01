@@ -2730,7 +2730,7 @@ function tryStudentRegister() {
     toast('Bu telefon raqam allaqachon ro‘yxatdan o‘tgan'); phoneEl.focus(); return;
   }
   var id = 'stu_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  var newUser = { id: id, name: name, role: 'student', group: '', login: phone, password: PASS.hash(pass), phone: phone, address: address, paymentStatus: 'unpaid', paymentLeft: 0, vipUntil: 0, blocked: false, lastSeen: Date.now(), attemptsUsed: 0 };
+  var newUser = { id: id, name: name, role: 'student', group: '', login: phone, password: PASS.hash(pass), phone: phone, address: address, paymentStatus: 'unpaid', paymentLeft: 0, created: Date.now(), vipUntil: 0, blocked: false, lastSeen: Date.now(), attemptsUsed: 0 };
   DB.users.push(newUser);
   DB.data[id] = emptyStore();
   saveDB();
@@ -3824,7 +3824,7 @@ function renderHistory() {
 /* ---------- Teacher / Admin panels ---------- */
 function attemptTableHtml(rows, showUser) {
   if (!rows.length) return '<p class="ph">Hali test urinishlari yo‘q.</p>';
-  var h = '<div class="table-wrap"><table class="table"><thead><tr>' +
+  var h = '<div class="table-wrap"><table class="table res-table' + (showUser ? ' res-table-users' : ' res-table-plain') + '"><thead><tr>' +
     (showUser ? '<th>O‘quvchi</th>' : '') +
     '<th>Sana</th><th>Test</th><th>Natija</th><th>Foiz</th><th>Vaqt</th></tr></thead><tbody>';
   rows.forEach(function (x) {
@@ -3845,6 +3845,8 @@ function teacherFilteredStudents() {
   var q = norm(teacherFilter).trim();
   return studentsList().filter(function (u) {
     return !q || norm([u.name, u.login, u.phone, u.address || '', u.group || ''].join(' ')).indexOf(q) >= 0;
+  }).sort(function (a, b) {
+    return (Number(b.created) || 0) - (Number(a.created) || 0) || String(a.name || '').localeCompare(String(b.name || ''), 'uz');
   });
 }
 function teacherStudentRowHtml(u) {
@@ -3977,6 +3979,8 @@ function tuRoleOptions(selected) {
 function tuFilteredUsers() {
   var q = norm(tuFilter.q).trim();
   var list = DB.users.slice().sort(function (a, b) {
+    var ca = Number(a.created) || 0, cb = Number(b.created) || 0;
+    if (cb !== ca) return cb - ca;
     var oa = TU_ROLE_ORDER[a.role] == null ? 9 : TU_ROLE_ORDER[a.role];
     var ob = TU_ROLE_ORDER[b.role] == null ? 9 : TU_ROLE_ORDER[b.role];
     return (oa - ob) || String(a.name || '').localeCompare(String(b.name || ''), 'uz');
@@ -3984,7 +3988,7 @@ function tuFilteredUsers() {
   if (tuFilter.role !== 'all') list = list.filter(function (u) { return u.role === tuFilter.role; });
   if (q) {
     list = list.filter(function (u) {
-      return norm([u.name, u.login, u.phone, u.address || '', u.group || '', tuRoleLabel(u.role), tuPayText(u)].join(' ')).indexOf(q) >= 0;
+      return norm([u.name, u.login, u.phone, u.address || '', u.group || '', tuRoleLabel(u.role), tuPayText(u), u.created ? fmtDate(u.created) : ''].join(' ')).indexOf(q) >= 0;
     });
   }
   return list;
@@ -4032,6 +4036,7 @@ function tuUserRowHtml(u, opts) {
           (address ? ic('pin', 'tu-pin') : '') + '<span>' + esc(subline) + (u.group ? ' · ' + esc(u.group) : '') + '</span>' +
         '</small></div>' +
     '</div></td>' +
+    '<td class="tu-col-created">' + (u.created ? '<span class="tu-created">' + esc(fmtDate(u.created)) + '</span>' : '<span class="muted">—</span>') + '</td>' +
     '<td class="tu-col-pay">' + tuPaymentBtnHtml(u) + '</td>' +
     '<td class="tu-col-phone">' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
     '<td class="tu-col-vip">' + (vd ? '<span class="tu-chip gold">' + ic('crown') + ' VIP · ' + vd + ' kun</span>' : '<span class="muted">—</span>') + '</td>' +
@@ -4049,8 +4054,8 @@ function tuUsersBodyHtml(list) {
   if (!list.length) {
     return '<div class="tu-empty">' + ic('users') + '<div>Foydalanuvchi topilmadi. Qidiruv yoki filtrni o‘zgartirib ko‘ring.</div></div>';
   }
-  return '<div class="table-wrap"><table class="table tu-table"><thead><tr>' +
-    '<th>Foydalanuvchi</th><th class="tu-col-pay">Oqibat</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th><th class="tu-col-acts">Amallar</th>' +
+  return '<div class="table-wrap"><table class="table tu-table tu-users-table"><thead><tr>' +
+    '<th>Foydalanuvchi</th><th class="tu-col-created">Ro‘yxatdan o‘tgan</th><th class="tu-col-pay">Oqibat</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th><th class="tu-col-acts">Amallar</th>' +
     '</tr></thead><tbody>' + list.map(tuUserRowHtml).join('') + '</tbody></table></div>';
 }
 function tuStatsHtml() {
@@ -4481,7 +4486,7 @@ function saveTuUserForm() {
     id: newId(role === 'student' ? 'stu_' : (role === 'teacher' ? 'tea_' : 'adm_')),
     name: name, role: role, group: (role === 'student' || role === 'teacher') ? group : '',
     login: login, password: PASS.hash(pass), phone: phone, address: address,
-    paymentStatus: 'unpaid', paymentLeft: 0,
+    paymentStatus: 'unpaid', paymentLeft: 0, created: Date.now(),
     vipUntil: vipDays > 0 ? Date.now() + vipDays * TU_DAY : 0,
     attemptsUsed: 0, blocked: false, lastSeen: 0
   };
