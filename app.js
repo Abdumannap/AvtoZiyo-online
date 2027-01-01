@@ -3810,25 +3810,18 @@ function attemptTableHtml(rows, showUser) {
   });
   return h + '</tbody></table></div>';
 }
-function teacherRowsHtml() {
+function teacherFilteredStudents() {
   var q = norm(teacherFilter).trim();
-  var list = studentsList().filter(function (u) {
-    return !q || norm(u.name + ' ' + (u.group || '')).indexOf(q) >= 0;
+  return studentsList().filter(function (u) {
+    return !q || norm([u.name, u.login, u.phone, u.address || '', u.group || ''].join(' ')).indexOf(q) >= 0;
   });
-  if (!list.length) return '<p class="ph">Talaba topilmadi. «Foydalanuvchilar» bo‘limidan yangi talaba qo‘shishingiz mumkin.</p>';
-  var h = '<div class="table-wrap"><table class="table"><thead><tr>' +
-    '<th>O‘quvchi</th><th>Tayyorlik</th><th>Urinishlar</th><th>Oxirgi faollik</th><th></th></tr></thead><tbody>';
-  list.forEach(function (u) {
-    var rd = readinessOf(u.id), cnt = getStudentData(u.id).history.length, last = lastDateOf(u.id);
-    h += '<tr class="rowlink" data-action="teacher-student" data-id="' + esc(u.id) + '">' +
-      '<td><b>' + esc(u.name) + '</b><small class="muted">' + esc(u.group || 'Guruhsiz') + '</small></td>' +
-      '<td>' + roleChip(rd.pct) + '</td>' +
-      '<td>' + cnt + '</td>' +
-      '<td>' + (last ? fmtDate(last) : '—') + '</td>' +
-      '<td class="right">' + ic('arrow') + '</td>' +
-    '</tr>';
-  });
-  return h + '</tbody></table></div>';
+}
+function teacherRowsHtml() {
+  var list = teacherFilteredStudents();
+  if (!list.length) return '<div class="tu-empty">' + ic('users') + '<div>Talaba topilmadi. «Foydalanuvchilar» bo‘limidan yangi talaba qo‘shishingiz mumkin.</div></div>';
+  return '<div class="table-wrap"><table class="table tu-table"><thead><tr>' +
+    '<th>Foydalanuvchi</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th><th class="tu-col-acts">Amallar</th>' +
+    '</tr></thead><tbody>' + list.map(function (u) { return tuUserRowHtml(u, { rowAction: true }); }).join('') + '</tbody></table></div>';
 }
 function renderTeacherHome() {
   activeView = 'teacher'; setNav('t-home');
@@ -3845,7 +3838,7 @@ function renderTeacherHome() {
     '<div class="panel">' +
       '<div class="panel-head"><h2>Talabalar</h2><span class="chip">' + sts.length + ' ta</span></div>' +
       '<div class="toolbar"><div class="searchbox">' + ic('search') +
-        '<input id="teacher-filter" class="input" type="search" placeholder="Talaba yoki guruh bo‘yicha qidirish..." value="' + esc(teacherFilter) + '" autocomplete="off"></div></div>' +
+        '<input id="teacher-filter" class="input" type="search" placeholder="Ism, telefon yoki manzil bo‘yicha qidirish..." value="' + esc(teacherFilter) + '" autocomplete="off"></div></div>' +
       '<div id="teacher-list">' + teacherRowsHtml() + '</div>' +
     '</div>');
 }
@@ -3950,13 +3943,16 @@ function tuPctChip(p) {
   var cls = p >= 80 ? 'ok' : (p >= 50 ? 'warn' : 'bad');
   return '<span class="chip ' + cls + '">' + p + '%</span>';
 }
-function tuUserRowHtml(u) {
+function tuUserRowHtml(u, opts) {
+  opts = opts || {};
   var vd = vipDaysLeft(u), blocked = !!u.blocked;
   var roleCls = u.role === 'student' ? 'student' : (u.role === 'teacher' ? 'teacher' : 'admin');
   var self = ACTIVE && u.id === ACTIVE.id;
   var address = String(u.address || '').trim();
   var subline = address || 'Manzil kiritilmagan';
-  return '<tr' + (blocked ? ' class="tu-row-blocked"' : '') + '>' +
+  var rowAttrs = (blocked ? ' class="tu-row-blocked' + (opts.rowAction ? ' rowlink' : '') + '"' : (opts.rowAction ? ' class="rowlink"' : '')) +
+    (opts.rowAction ? ' data-action="teacher-student" data-id="' + esc(u.id) + '"' : '');
+  return '<tr' + rowAttrs + '>' +
     '<td><div class="tu-user">' +
       '<span class="tu-ava ' + roleCls + '" title="Rol: ' + esc(tuRoleLabel(u.role)) + '" aria-label="Rol: ' + esc(tuRoleLabel(u.role)) + '">' + esc(tuRoleInitial(u.role)) + '</span>' +
       '<div class="tu-user-info"><b>' + esc(u.name) + (self ? ' <span class="tu-chip self">Siz</span>' : '') + (blocked ? ' <span class="tu-chip blocked">Bloklangan</span>' : '') + '</b>' +
@@ -4021,6 +4017,12 @@ function tuRefreshUsers() {
   if (stats) setHtml(stats, tuStatsHtml());
   var body = document.getElementById('tu-users-body');
   if (body) setHtml(body, tuUsersBodyHtml(tuFilteredUsers()));
+  if ((location.hash || '') === '#/t' || (location.hash || '') === '#/t/') renderTeacherHome();
+}
+function refreshStaffAfterUserChange() {
+  var hash = location.hash || '';
+  if (hash.indexOf('#/t/users') === 0) renderTeacherUsers();
+  else if (hash === '#/t' || hash === '#/t/') renderTeacherHome();
 }
 function ensureTuModalRoot() {
   var root = document.getElementById('tu-modal-root');
@@ -4225,7 +4227,7 @@ function saveTuUserForm() {
       toast(res.created ? (mapped.role === 'admin' ? 'Administrator qo‘shildi' : (mapped.role === 'teacher' ? 'Ustoz qo‘shildi' : 'Foydalanuvchi qo‘shildi' + (vipDaysLeft(mapped) > 0 ? ' · VIP ' + vipDaysLeft(mapped) + ' kun' : ''))) : 'Saqlandi');
       closeTuModal();
       renderNav();
-      if ((location.hash || '').indexOf('#/t/users') === 0) renderTeacherUsers();
+      refreshStaffAfterUserChange();
     }, function (err) {
       online.userSaving = false;
       if (submitBtn) submitBtn.disabled = false;
@@ -4267,7 +4269,7 @@ function saveTuUserForm() {
     toast('Saqlandi');
     closeTuModal();
     renderNav();
-    if ((location.hash || '').indexOf('#/t/users') === 0) renderTeacherUsers();
+    refreshStaffAfterUserChange();
     return;
   }
   var nu = {
@@ -4287,7 +4289,7 @@ function saveTuUserForm() {
   }
   toast(role === 'admin' ? 'Administrator qo‘shildi' : (role === 'teacher' ? 'Ustoz qo‘shildi' : 'Foydalanuvchi qo‘shildi' + (vipDays > 0 ? ' · VIP ' + vipDays + ' kun' : '')));
   closeTuModal();
-  if ((location.hash || '').indexOf('#/t/users') === 0) renderTeacherUsers();
+  refreshStaffAfterUserChange();
 }
 function tuToggleBlock(id) {
   var u = userById(id);
@@ -5579,7 +5581,10 @@ document.addEventListener('click', function (e) {
   }
   else if (a === 'student-login-switch') { e.preventDefault(); roleStep = 'login'; window.scrollTo(0, 0); renderRoleSelect(); }
   else if (a === 'student-register-switch') { e.preventDefault(); roleStep = 'register'; window.scrollTo(0, 0); renderRoleSelect(); }
-  else if (a === 'teacher-student') { e.preventDefault(); location.hash = '#/t/s/' + el.getAttribute('data-id'); }
+  else if (a === 'teacher-student') {
+    if (e.target && e.target.closest && e.target.closest('[data-tu-act]')) return;
+    e.preventDefault(); location.hash = '#/t/s/' + el.getAttribute('data-id');
+  }
   else if (a === 't-open-topic') { location.hash = '#/t/topics/' + el.getAttribute('data-tid'); }
   else if (a === 't-open-q') {
     var tqid = el.getAttribute('data-qid');
