@@ -459,9 +459,24 @@ rebuildTopics();
 function emptyStore() {
   return { progress: {}, history: [], wrong: {}, solved: {}, examBest: null, schema: SCHEMA };
 }
+function solvedFromLegacyProgress(progress) {
+  var out = {};
+  if (!progress || typeof progress !== 'object') return out;
+  SECTIONS.forEach(function (s) {
+    (s.items || []).forEach(function (it) {
+      var p = progress[it.id];
+      if (!p || typeof p.best !== 'number' || p.best <= 0 || !it.qs || !it.qs.length) return;
+      var n = Math.min(Math.floor(p.best), it.qs.length);
+      for (var i = 0; i < n; i++) out[it.qs[i]] = 1;
+    });
+  });
+  return out;
+}
 function normalizeStore(o) {
   o = o || {};
   var wrong = o.wrong || {};
+  var solved = (o.solved && typeof o.solved === 'object' && !Array.isArray(o.solved)) ? o.solved : {};
+  if (!Object.keys(solved).length) solved = solvedFromLegacyProgress(o.progress);
   if (DATA.qaliases && o.schema !== SCHEMA) {
     var nw = {};
     Object.keys(wrong).forEach(function (k) {
@@ -474,7 +489,7 @@ function normalizeStore(o) {
     progress: o.progress || {},
     history: o.history || [],
     wrong: wrong,
-    solved: (o.solved && typeof o.solved === 'object' && !Array.isArray(o.solved)) ? o.solved : {},
+    solved: solved,
     examBest: (typeof o.examBest === 'number' ? o.examBest : null),
     schema: SCHEMA
   };
@@ -518,10 +533,12 @@ function loadDB() {
       var users = saved.users.filter(function (u) { return u && u.id && u.name && (u.role === 'teacher' || u.role === 'student' || u.role === 'admin'); });
       var changed = false;
       users.forEach(function (u) { if (normalizeUser(u)) changed = true; });
+      var savedData = saved.data || {};
+      Object.keys(savedData).forEach(function (uid) { savedData[uid] = normalizeStore(savedData[uid]); });
       var out = {
         version: 1,
         users: users,
-        data: saved.data || {},
+        data: savedData,
         topicMoves: (saved.topicMoves && typeof saved.topicMoves === 'object' && !Array.isArray(saved.topicMoves)) ? saved.topicMoves : {},
         topicCopies: (saved.topicCopies && typeof saved.topicCopies === 'object' && !Array.isArray(saved.topicCopies)) ? saved.topicCopies : {},
         topicOrder: Array.isArray(saved.topicOrder) ? saved.topicOrder : [],

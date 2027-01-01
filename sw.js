@@ -1,12 +1,12 @@
 /* AvtoZiyo service worker — PWA o'rnatish va oflayn qobiq uchun.
    Strategiya: tarmoq birinchi (network-first), oflayn bo'lsa keshdan.
    Yangi versiya chiqqanda CACHE nomini va CORE ro'yxatini yangilang. */
-const CACHE = 'avtoziyo-shell-v18';
+const CACHE = 'avtoziyo-shell-v19';
 const CORE = [
   './',
   './index.html',
   './style.css?v=55',
-  './app.js?v=71',
+  './app.js?v=72',
   './data.js',
   './passwords.js?v=1',
   './online-config.js',
