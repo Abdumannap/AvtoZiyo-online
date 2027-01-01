@@ -166,6 +166,13 @@ function applyChrome() {
   el = document.getElementById('brand-link'); if (el) el.setAttribute('aria-label', cyr ? 'Бош саҳифа' : 'Bosh sahifa');
   el = document.getElementById('topnav'); if (el) el.setAttribute('aria-label', cyr ? 'Асосий навигация' : 'Asosiy navigatsiya');
   el = document.getElementById('lang-switch'); if (el) el.setAttribute('aria-label', cyr ? 'Алифбо танлаш' : 'Alifbo tanlash');
+  el = document.getElementById('install-btn');
+  if (el) {
+    var ilab = cyr ? 'Бош экранга чиқариш' : 'Bosh ekranga chiqarish';
+    el.setAttribute('aria-label', ilab); el.setAttribute('title', ilab);
+    var itxt = el.querySelector('.ti-txt');
+    if (itxt) itxt.textContent = cyr ? 'Ўрнатиш' : 'O‘rnatish';
+  }
   /* Sidebar footer */
   el = document.getElementById('side-foot-text'); if (el) el.textContent = ONLINE ? (cyr ? 'Онлайн тест платформаси ·' : 'Onlayn test platformasi ·') : (cyr ? 'Test.xuss.uz базасидан оффлайн нусха ·' : 'Test.xuss.uz bazasidan offline nusxa ·');
   el = document.getElementById('side-foot-note'); if (el) el.textContent = ONLINE ? (cyr ? 'Онлайн режим' : 'Onlayn rejim') : (cyr ? 'Интернет талаб қилмайди' : 'Internet talab qilmaydi');
@@ -644,11 +651,20 @@ function upsertLocalUser(mapped) {
   return mapped;
 }
 function onlineSaveSession(role, id) {
-  try { sessionStorage.setItem(ONLINE_AUTH_KEY, JSON.stringify({ token: online.token, role: role, id: id || '' })); } catch (e) {}
+  var raw = JSON.stringify({ token: online.token, role: role, id: id || '' });
+  try { localStorage.setItem(ONLINE_AUTH_KEY, raw); } catch (e) {}
+  try { sessionStorage.setItem(ONLINE_AUTH_KEY, raw); } catch (e) {}
 }
 function onlineReadSession() {
+  var raw = null;
+  try { raw = localStorage.getItem(ONLINE_AUTH_KEY); } catch (e) {}
+  if (!raw) {
+    try {
+      raw = sessionStorage.getItem(ONLINE_AUTH_KEY);
+      if (raw) localStorage.setItem(ONLINE_AUTH_KEY, raw);
+    } catch (e) {}
+  }
   try {
-    var raw = sessionStorage.getItem(ONLINE_AUTH_KEY);
     if (!raw) return null;
     var s = JSON.parse(raw);
     if (!s || !s.token) return null;
@@ -656,6 +672,7 @@ function onlineReadSession() {
   } catch (e) { return null; }
 }
 function onlineClearSession() {
+  try { localStorage.removeItem(ONLINE_AUTH_KEY); } catch (e) {}
   try { sessionStorage.removeItem(ONLINE_AUTH_KEY); } catch (e) {}
 }
 
@@ -944,6 +961,7 @@ function onlineSessionEnded(msg) {
   clearTimeout(online.contentTimer); clearTimeout(online.storeTimer);
   online.usersSince = null; online.dataSince = null;
   onlineClearSession();
+  try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
   try { sessionStorage.removeItem(AUTH_KEY); } catch (e) {}
   document.body.classList.remove('quiz-mode');
   var tb = document.querySelector('.topbar'); if (tb) tb.style.display = '';
@@ -1263,6 +1281,7 @@ function onlineBoot() {
       online.token = '';
       onlineClearSession();
       ROLE = null; ACTIVE = null; store = emptyStore();
+      try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
       try { sessionStorage.removeItem(AUTH_KEY); } catch (e) {}
       renderNav();
       if (out && out.auth) toast(SESSION_END_MSG);
@@ -2638,14 +2657,26 @@ function saveAuth() {
     return;
   }
   try {
-    if (!ROLE) { sessionStorage.removeItem(AUTH_KEY); return; }
-    sessionStorage.setItem(AUTH_KEY, JSON.stringify({ role: ROLE, id: ACTIVE ? ACTIVE.id : '' }));
+    if (!ROLE) {
+      localStorage.removeItem(AUTH_KEY); sessionStorage.removeItem(AUTH_KEY);
+      return;
+    }
+    var raw = JSON.stringify({ role: ROLE, id: ACTIVE ? ACTIVE.id : '' });
+    localStorage.setItem(AUTH_KEY, raw);
+    sessionStorage.setItem(AUTH_KEY, raw);
   } catch (e) {}
 }
 function restoreAuth() {
   if (ONLINE) return false;
   try {
-    var raw = sessionStorage.getItem(AUTH_KEY);
+    var raw = null;
+    try { raw = localStorage.getItem(AUTH_KEY); } catch (e) {}
+    if (!raw) {
+      try {
+        raw = sessionStorage.getItem(AUTH_KEY);
+        if (raw) localStorage.setItem(AUTH_KEY, raw);
+      } catch (e) {}
+    }
     if (!raw) return false;
     var a = JSON.parse(raw);
     if (!a || (a.role !== 'student' && a.role !== 'teacher')) return false;
@@ -5340,7 +5371,8 @@ document.addEventListener('click', function (e) {
   var el = e.target.closest('[data-action]');
   if (!el) return;
   var a = el.getAttribute('data-action');
-  if (a === 'opt') { choose(+el.getAttribute('data-j')); }
+  if (a === 'install-app') { e.preventDefault(); handleInstallClick(); }
+  else if (a === 'opt') { choose(+el.getAttribute('data-j')); }
   else if (a === 'next') { nextQ(); }
   else if (a === 'prev') { prevQ(); }
   else if (a === 'jump') { jumpQ(+el.getAttribute('data-i')); }
@@ -6212,8 +6244,136 @@ document.addEventListener('fullscreenchange', function () {
   syncFullscreenUI();
 });
 
+/* ---------- Bosh ekranga o‘rnatish (PWA) ---------- */
+var installDeferredPrompt = null;
+var installSessionDone = false;
+function isStandaloneApp() {
+  try {
+    if (window.navigator.standalone === true) return true;
+    if (!window.matchMedia) return false;
+    return !!(window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches ||
+      window.matchMedia('(display-mode: minimal-ui)').matches);
+  } catch (e) { return false; }
+}
+function syncInstallUI() {
+  var btn = document.getElementById('install-btn');
+  if (!btn) return;
+  if (isStandaloneApp() || installSessionDone) btn.setAttribute('hidden', '');
+  else btn.removeAttribute('hidden');
+  btn.classList.toggle('has-prompt', !!installDeferredPrompt);
+}
+function installPlatform() {
+  var ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  return 'other';
+}
+function closeInstallHelp() {
+  var root = document.getElementById('install-help-root');
+  if (root) root.innerHTML = '';
+  document.body.classList.remove('install-open');
+}
+function openInstallHelp() {
+  var root = document.getElementById('install-help-root');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'install-help-root';
+    document.body.appendChild(root);
+  }
+  var p = installPlatform();
+  var steps = p === 'ios' ? [
+    'Safari brauzerining pastki qismidagi «Ulashish» tugmasini bosing.',
+    'Ro‘yxatdan «Bosh ekranga qo‘shish» bandini tanlang.',
+    '«Qo‘shish» tugmasini bosing — AvtoZiyo belgisi bosh ekranda paydo bo‘ladi.'
+  ] : (p === 'android' ? [
+    'Brauzerning yuqori o‘ng burchagidagi menyusini oching (⋮).',
+    '«Ilovani o‘rnatish» yoki «Bosh ekranga qo‘shish» bandini tanlang.',
+    '«O‘rnatish» yoki «Qo‘shish» tugmasini bosing.'
+  ] : [
+    'Brauzer menyusidan «Ilovani o‘rnatish» yoki «Bosh ekranga chiqarish» bandini tanlang.',
+    '«O‘rnatish» tugmasini tasdiqlang — AvtoZiyo alohida ilova kabi ochiladi.'
+  ]);
+  var ol = '';
+  for (var i = 0; i < steps.length; i++) {
+    ol += '<li><span class="ist-num">' + (i + 1) + '</span><span>' + esc(steps[i]) + '</span></li>';
+  }
+  root.innerHTML = '<div class="tu-modal-backdrop" data-install-backdrop="1">' +
+    '<div class="tu-modal install-help" role="dialog" aria-modal="true" aria-labelledby="install-help-title">' +
+      '<div class="tu-modal-head"><h3 id="install-help-title">Bosh ekranga chiqarish</h3>' +
+        '<button type="button" class="tu-x" data-install-close aria-label="Yopish">×</button></div>' +
+      '<div class="install-help-body">' +
+        '<p>AvtoZiyo-ni bosh ekranga qo‘shsangiz, u alohida ilova kabi ochiladi va keyingi kirishlarda parol qayta so‘ralmaydi.</p>' +
+        '<ol class="install-steps">' + ol + '</ol>' +
+        '<div class="install-help-foot"><button type="button" class="btn btn-primary btn-sm" data-install-close>Tushunarli</button></div>' +
+      '</div>' +
+    '</div></div>';
+  if (LANG === 'cyr') trSubtree(root);
+  document.body.classList.add('install-open');
+  var okBtn = root.querySelector('.install-help-foot .btn');
+  if (okBtn) setTimeout(function () { try { okBtn.focus(); } catch (e) {} }, 20);
+}
+function handleInstallClick() {
+  if (isStandaloneApp()) { syncInstallUI(); toast('AvtoZiyo allaqachon bosh ekranga o‘rnatilgan'); return; }
+  var ev = installDeferredPrompt;
+  if (ev && typeof ev.prompt === 'function') {
+    installDeferredPrompt = null;
+    var choice = null, promptRes = null;
+    try { promptRes = ev.prompt(); choice = ev.userChoice; } catch (err) { openInstallHelp(); syncInstallUI(); return; }
+    if (promptRes && typeof promptRes.catch === 'function') {
+      promptRes.catch(function () { openInstallHelp(); syncInstallUI(); });
+    }
+    if (choice && typeof choice.then === 'function') {
+      choice.then(function (res) {
+        if (res && res.outcome === 'accepted') {
+          installSessionDone = true;
+          toast('AvtoZiyo bosh ekranga o‘rnatilmoqda');
+        }
+        syncInstallUI();
+      }, function () { syncInstallUI(); });
+    } else {
+      syncInstallUI();
+    }
+  } else {
+    openInstallHelp();
+  }
+}
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  installDeferredPrompt = e;
+  syncInstallUI();
+});
+window.addEventListener('appinstalled', function () {
+  installDeferredPrompt = null;
+  installSessionDone = true;
+  closeInstallHelp();
+  syncInstallUI();
+  toast('AvtoZiyo bosh ekranga o‘rnatildi');
+});
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  if (!t || !t.closest) return;
+  if ((t.getAttribute && t.getAttribute('data-install-backdrop')) || t.closest('[data-install-close]')) {
+    closeInstallHelp();
+  }
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && document.body.classList.contains('install-open')) {
+    e.preventDefault();
+    closeInstallHelp();
+  }
+});
+try {
+  if (window.matchMedia) {
+    var installMq = window.matchMedia('(display-mode: standalone)');
+    if (installMq.addEventListener) installMq.addEventListener('change', syncInstallUI);
+    else if (installMq.addListener) installMq.addListener(syncInstallUI);
+  }
+} catch (e) {}
+
 /* init */
 applyChrome();
+syncInstallUI();
 ensureSettingsPanel();
 applyQuizPrefs();
 window.addEventListener('resize', function () { positionSettingsPanel(lastSettingsToggle); });
