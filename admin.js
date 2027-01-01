@@ -90,6 +90,7 @@ function normalizeUser(u) {
   if (!u.password) u.password = u.role === 'teacher' ? 'ustoz123' : (u.role === 'admin' ? 'admin' : '1234');
   if (PASS) PASS.migrate(u);
   if (typeof u.phone !== 'string') u.phone = '';
+  if (typeof u.address !== 'string') u.address = '';
   if (typeof u.vipUntil !== 'number') u.vipUntil = 0;
   if (typeof u.lastSeen !== 'number') u.lastSeen = 0;
   u.blocked = !!u.blocked;
@@ -182,7 +183,7 @@ if (ONL) DB = emptyOnlineDB();
 function mapProfile(me) {
   if (!me) return null;
   return {
-    id: String(me.id), name: me.name || 'Foydalanuvchi', login: me.login || '', phone: me.phone || '',
+    id: String(me.id), name: me.name || 'Foydalanuvchi', login: me.login || '', phone: me.phone || '', address: me.address || '',
     role: me.role || 'student', group: me.group || '', vipUntil: Number(me.vipUntil) || 0,
     blocked: !!me.blocked, attemptsUsed: Number(me.attemptsUsed) || 0,
     lastSeen: Number(me.lastSeen) || 0, created: Number(me.created) || 0

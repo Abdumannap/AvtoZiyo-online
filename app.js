@@ -374,7 +374,8 @@ var ICONS = {
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="m3 3 18 18"/><path d="M10.6 6.1A10.9 10.9 0 0 1 12 6c6.5 0 10 6 10 6a18.5 18.5 0 0 1-3.2 3.8"/><path d="M6.2 6.2C3.5 8 2 12 2 12s3.5 6 10 6c1.4 0 2.7-.3 3.9-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>',
-  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  pin: '<path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>'
 };
 function ic(name, cls) {
   return '<svg class="' + (cls || 'icon') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
@@ -494,6 +495,8 @@ function normalizeUser(u) {
     changed = true;
   }
   if (PASS && PASS.migrate(u)) changed = true;
+  if (typeof u.phone !== 'string') { u.phone = ''; changed = true; }
+  if (typeof u.address !== 'string') { u.address = ''; changed = true; }
   return changed;
 }
 function normalizeUsers(users) {
@@ -592,6 +595,7 @@ function onlineErrMsg(code, fallback) {
     BLOCKED: 'Hisobingiz bloklangan. Administrator bilan bog‘laning.',
     PHONE_TAKEN: 'Bu telefon raqam allaqachon ro‘yxatdan o‘tgan',
     BAD_PHONE: 'Telefon raqamni to‘liq kiriting: +998 dan keyin 9 ta raqam',
+    BAD_ADDRESS: 'Manzil juda uzun (maksimal 200 belgi)',
     BAD_PASSWORD: 'Parol talabga mos emas (kamida 4 belgi)',
     BAD_NAME: 'Ismni kiriting',
     BAD_LOGIN: 'Login kamida 3 belgi, bo‘sh joysiz bo‘lsin',
@@ -618,6 +622,23 @@ function onlineErrorText(err, fallback) {
   if (err.code === 'NETWORK') return onlineErrMsg('NETWORK');
   return fallback || 'Serverda xatolik yuz berdi. Birozdan so‘ng urinib ko‘ring.';
 }
+function onlineMissingAddressRpc(err) {
+  if (!err || err.code !== 'HTTP') return false;
+  var msg = String(err.message || '');
+  return Number(err.status) === 404 || /PGRST202|Could not find the function|schema cache/i.test(msg);
+}
+/* Eski SQL bilan moslik: manzil ustuni hali qo‘shilmagan bo‘lsa, p_address'siz qayta yuboradi. */
+function onlineCallWithAddress(fn, args) {
+  var p = window.AvtoZiyoOnline.call(fn, args);
+  if (!Object.prototype.hasOwnProperty.call(args, 'p_address')) return p;
+  return p.catch(function (err) {
+    if (!onlineMissingAddressRpc(err)) throw err;
+    var legacy = {};
+    Object.keys(args).forEach(function (k) { if (k !== 'p_address') legacy[k] = args[k]; });
+    online.addressUnsupported = true;
+    return window.AvtoZiyoOnline.call(fn, legacy);
+  });
+}
 function mapProfile(me) {
   if (!me) return null;
   return {
@@ -625,6 +646,7 @@ function mapProfile(me) {
     name: me.name || 'Foydalanuvchi',
     login: me.login || '',
     phone: me.phone || '',
+    address: me.address || '',
     role: me.role || 'student',
     group: me.group || '',
     vipUntil: Number(me.vipUntil) || 0,
@@ -639,7 +661,7 @@ function upsertLocalUser(mapped) {
   for (var i = 0; i < DB.users.length; i++) {
     if (DB.users[i].id === mapped.id) {
       var u = DB.users[i];
-      u.name = mapped.name; u.login = mapped.login; u.phone = mapped.phone; u.role = mapped.role;
+      u.name = mapped.name; u.login = mapped.login; u.phone = mapped.phone; u.address = mapped.address || ''; u.role = mapped.role;
       u.group = mapped.group; u.vipUntil = mapped.vipUntil; u.blocked = mapped.blocked;
       u.attemptsUsed = mapped.attemptsUsed;
       if (mapped.lastSeen || !u.lastSeen) u.lastSeen = mapped.lastSeen;
@@ -939,7 +961,7 @@ function onlineApplyMe(me, opts) {
   if (!before) {
     changed = true;
   } else {
-    changed = before.name !== mapped.name || before.login !== mapped.login || before.phone !== mapped.phone ||
+    changed = before.name !== mapped.name || before.login !== mapped.login || before.phone !== mapped.phone || (before.address || '') !== (mapped.address || '') ||
       before.role !== mapped.role || before.group !== mapped.group || before.vipUntil !== mapped.vipUntil ||
       before.blocked !== mapped.blocked || before.attemptsUsed !== mapped.attemptsUsed ||
       Math.abs((before.lastSeen || 0) - mapped.lastSeen) > 5000;
@@ -1078,7 +1100,7 @@ function onlineApplyStaffSync(res, full) {
     var mapped = mapProfile(pu);
     var before = userById(mapped.id);
     if (!before) changed = true;
-    else if (before.name !== mapped.name || before.login !== mapped.login || before.phone !== mapped.phone ||
+    else if (before.name !== mapped.name || before.login !== mapped.login || before.phone !== mapped.phone || (before.address || '') !== (mapped.address || '') ||
              before.role !== mapped.role || before.group !== mapped.group || before.vipUntil !== mapped.vipUntil ||
              before.blocked !== mapped.blocked || before.attemptsUsed !== mapped.attemptsUsed ||
              Math.abs((before.lastSeen || 0) - mapped.lastSeen) > 5000) changed = true;
@@ -2345,6 +2367,35 @@ function closeProfileMenu() {
   var pw = document.querySelector('.profile-wrap.open');
   if (pw) pw.classList.remove('open');
 }
+/* Profil menyusini ekran o‘lchami va masshtabiga moslab joylashtirish */
+function positionProfileMenu() {
+  var menu = document.getElementById('profile-menu');
+  if (!menu || menu.hasAttribute('hidden')) return;
+  var trigger = document.querySelector('.profile-trigger');
+  if (!trigger) return;
+  var vw = document.documentElement.clientWidth || window.innerWidth || 320;
+  var vh = window.innerHeight || document.documentElement.clientHeight || 480;
+  var tr = trigger.getBoundingClientRect();
+  var w = Math.min(300, Math.max(0, vw - 24));
+  var left = Math.max(8, Math.min(tr.right - w, vw - w - 8));
+  menu.style.position = 'fixed';
+  menu.style.right = 'auto';
+  menu.style.width = Math.round(w) + 'px';
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  menu.style.maxHeight = 'none';
+  var naturalH = menu.scrollHeight;
+  var top = tr.bottom + 10;
+  if (top + naturalH > vh - 8) {
+    var above = tr.top - 10 - naturalH;
+    top = above >= 8 ? above : Math.max(8, vh - naturalH - 8);
+  }
+  var maxH = Math.max(80, vh - top - 8);
+  menu.style.left = Math.round(left) + 'px';
+  menu.style.top = Math.round(top) + 'px';
+  menu.style.maxHeight = Math.round(maxH) + 'px';
+  menu.style.overflowY = 'auto';
+}
 function profileMenuHtml(u, roleLabel) {
   var vip = vipDaysLeft(u) > 0;
   var phone = String((u && u.phone) || '').replace(/[^\d+]/g, '');
@@ -2458,6 +2509,10 @@ function renderStudentAuth() {
       '</div>' +
       '<div class="reg-field"><label for="reg-name">F.I.O.</label>' +
         '<div class="reg-control has-ico">' + ic('user', 'reg-ico') + '<input id="reg-name" type="text" placeholder="Ismingiz, familiyangiz" autocomplete="name"></div>' +
+      '</div>' +
+      '<div class="reg-field"><label for="reg-address">Manzil</label>' +
+        '<div class="reg-control has-ico">' + ic('pin', 'reg-ico') + '<input id="reg-address" type="text" maxlength="200" placeholder="Viloyat, tuman, ko‘cha" autocomplete="street-address"></div>' +
+        '<p class="reg-hint">Yashash manzilingiz (viloyat, tuman yoki shahar).</p>' +
       '</div>' +
       '<div class="reg-field"><label for="reg-pass">Parol</label>' +
         '<div class="reg-control has-ico">' + ic('lock', 'reg-ico') + '<input id="reg-pass" type="password" placeholder="Kamida 6 ta belgi" autocomplete="new-password">' +
@@ -2603,11 +2658,13 @@ function tryStudentLogin() {
 function tryStudentRegister() {
   var phoneEl = document.getElementById('reg-phone');
   var nameEl = document.getElementById('reg-name');
+  var addressEl = document.getElementById('reg-address');
   var passEl = document.getElementById('reg-pass');
   var pass2El = document.getElementById('reg-pass2');
   if (!phoneEl || !nameEl || !passEl || !pass2El) return;
   var phone = uzPhoneE164(phoneEl.value);
   var name = nameEl.value.trim();
+  var address = addressEl ? addressEl.value.trim().slice(0, 200) : '';
   var pass = passEl.value;
   var pass2 = pass2El.value;
   if (!phone) { toast('Telefon raqamni to‘liq kiriting: +998 dan keyin 9 ta raqam'); phoneEl.focus(); return; }
@@ -2619,15 +2676,17 @@ function tryStudentRegister() {
     online.authBusy = true;
     var regBtn = document.querySelector('[data-action="student-register"]');
     if (regBtn) { regBtn.disabled = true; regBtn.classList.add('is-loading'); }
-    window.AvtoZiyoOnline.call('api_register', { p_name: name, p_phone: phone, p_password: pass, p_content_since: online.contentAt }).then(function (res) {
+    onlineCallWithAddress('api_register', { p_name: name, p_phone: phone, p_password: pass, p_address: address, p_content_since: online.contentAt }).then(function (res) {
       online.authBusy = false;
       if (regBtn) { regBtn.disabled = false; regBtn.classList.remove('is-loading'); }
       if (res && res.ok) {
+        if (online.addressUnsupported && res.me && !res.me.address) res.me.address = address;
         onlineHandleAuthResult(res, true);
         return;
       }
       if (res && res.code === 'PHONE_TAKEN') { toast(onlineErrMsg('PHONE_TAKEN')); phoneEl.focus(); return; }
       if (res && res.code === 'BAD_PHONE') { toast(onlineErrMsg('BAD_PHONE')); phoneEl.focus(); return; }
+      if (res && res.code === 'BAD_ADDRESS') { toast(onlineErrMsg('BAD_ADDRESS')); if (addressEl) addressEl.focus(); return; }
       toast(onlineErrMsg(res && res.code, 'Ro‘yxatdan o‘tishda xatolik'));
     }, function (err) {
       online.authBusy = false;
@@ -2640,7 +2699,7 @@ function tryStudentRegister() {
     toast('Bu telefon raqam allaqachon ro‘yxatdan o‘tgan'); phoneEl.focus(); return;
   }
   var id = 'stu_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  var newUser = { id: id, name: name, role: 'student', group: '', login: phone, password: PASS.hash(pass), phone: phone, vipUntil: 0, blocked: false, lastSeen: Date.now(), attemptsUsed: 0 };
+  var newUser = { id: id, name: name, role: 'student', group: '', login: phone, password: PASS.hash(pass), phone: phone, address: address, vipUntil: 0, blocked: false, lastSeen: Date.now(), attemptsUsed: 0 };
   DB.users.push(newUser);
   DB.data[id] = emptyStore();
   saveDB();
@@ -2807,6 +2866,8 @@ function renderProfileSettings() {
         '<input id="pf-group" class="input no-ico" type="text" value="' + esc(u.group || '') + '" placeholder="Masalan: 1-guruh" autocomplete="off"></div>' : '') +
       '<div class="pf-field"><label for="pf-phone">Telefon</label>' +
         '<input id="pf-phone" class="input no-ico" type="text" value="' + esc(u.phone || '') + '" placeholder="+998 90 123 45 67" autocomplete="tel"></div>' +
+      '<div class="pf-field"><label for="pf-address">Manzil</label>' +
+        '<input id="pf-address" class="input no-ico" type="text" maxlength="200" value="' + esc(u.address || '') + '" placeholder="Viloyat, tuman, ko‘cha" autocomplete="street-address"></div>' +
       '<div class="pf-field"><label for="pf-login">Login</label>' +
         '<input id="pf-login" class="input no-ico" type="text" value="' + esc(u.login || '') + '" autocomplete="username"></div>' +
       '<div class="pf-pass-title">Parolni o‘zgartirish <small>(o‘zgartirmaslik uchun bo‘sh qoldiring)</small></div>' +
@@ -2823,11 +2884,12 @@ function saveProfile() {
   var u = userById(ACTIVE.id);
   if (!u) { toast('Profil topilmadi'); return; }
   var nameEl = document.getElementById('pf-name'), groupEl = document.getElementById('pf-group'),
-      phoneEl = document.getElementById('pf-phone'), loginEl = document.getElementById('pf-login'),
+      phoneEl = document.getElementById('pf-phone'), addressEl = document.getElementById('pf-address'), loginEl = document.getElementById('pf-login'),
       passEl = document.getElementById('pf-pass'), pass2El = document.getElementById('pf-pass2');
   var name = nameEl ? nameEl.value.trim() : '';
   var group = groupEl ? groupEl.value.trim() : (u.group || '');
   var phone = phoneEl ? phoneEl.value.trim() : '';
+  var address = addressEl ? addressEl.value.trim().slice(0, 200) : (u.address || '');
   var login = loginEl ? loginEl.value.trim() : (u.login || '');
   var pass = passEl ? passEl.value : '';
   var pass2 = pass2El ? pass2El.value : '';
@@ -2846,9 +2908,9 @@ function saveProfile() {
     online.profileSaving = true;
     var saveBtn = document.querySelector('[data-action="profile-save"]');
     if (saveBtn) saveBtn.disabled = true;
-    window.AvtoZiyoOnline.call('api_update_profile', {
+    onlineCallWithAddress('api_update_profile', {
       p_token: online.token, p_name: name, p_phone: phone, p_login: login, p_password: pass || null,
-      p_group: u.role === 'student' ? group : null
+      p_group: u.role === 'student' ? group : null, p_address: address
     }).then(function (res) {
       online.profileSaving = false;
       if (saveBtn) saveBtn.disabled = false;
@@ -2860,6 +2922,7 @@ function saveProfile() {
         toast(onlineErrMsg(res.code, 'Profilni saqlashda xatolik'));
         return;
       }
+      if (online.addressUnsupported && res.me && !res.me.address) res.me.address = address;
       onlineApplyMe(res.me, { keepOptimistic: false });
       if (ACTIVE) ACTIVE = userById(ACTIVE.id) || ACTIVE;
       cacheDB();
@@ -2875,6 +2938,7 @@ function saveProfile() {
   }
   u.name = name;
   u.phone = phone;
+  u.address = address;
   if (u.role === 'student') u.group = group;
   u.login = login;
   saveDB();
@@ -3819,10 +3883,12 @@ function renderTeacherStudent(id) {
 
 /* ---------- Ustoz > Foydalanuvchilar ---------- */
 var TU_ROLE_LABEL = { student: 'Talaba', teacher: 'Ustoz', admin: 'Administrator' };
+var TU_ROLE_INITIAL = { admin: 'A', teacher: 'U', student: 'T' };
 var TU_ROLE_ORDER = { admin: 0, teacher: 1, student: 2 };
 var TU_DAY = 86400000;
 
 function tuRoleLabel(role) { return TU_ROLE_LABEL[role] || role || ''; }
+function tuRoleInitial(role) { return TU_ROLE_INITIAL[role] || '?'; }
 function tuUserHistory(u) {
   if (!u || u.role !== 'student' || !DB.data[u.id] || !Array.isArray(DB.data[u.id].history)) return [];
   return DB.data[u.id].history;
@@ -3874,7 +3940,7 @@ function tuFilteredUsers() {
   if (tuFilter.role !== 'all') list = list.filter(function (u) { return u.role === tuFilter.role; });
   if (q) {
     list = list.filter(function (u) {
-      return norm([u.name, u.login, u.phone, u.group || '', tuRoleLabel(u.role)].join(' ')).indexOf(q) >= 0;
+      return norm([u.name, u.login, u.phone, u.address || '', u.group || '', tuRoleLabel(u.role)].join(' ')).indexOf(q) >= 0;
     });
   }
   return list;
@@ -3885,22 +3951,22 @@ function tuPctChip(p) {
   return '<span class="chip ' + cls + '">' + p + '%</span>';
 }
 function tuUserRowHtml(u) {
-  var st = u.role === 'student', hist = tuUserHistory(u), avg = tuAvgPct(u), vd = vipDaysLeft(u), la = tuLastActivity(u), blocked = !!u.blocked;
+  var vd = vipDaysLeft(u), blocked = !!u.blocked;
   var roleCls = u.role === 'student' ? 'student' : (u.role === 'teacher' ? 'teacher' : 'admin');
   var self = ACTIVE && u.id === ACTIVE.id;
+  var address = String(u.address || '').trim();
+  var subline = address || 'Manzil kiritilmagan';
   return '<tr' + (blocked ? ' class="tu-row-blocked"' : '') + '>' +
     '<td><div class="tu-user">' +
-      '<span class="tu-ava ' + roleCls + '">' + esc(initials(u.name) || '?') + '</span>' +
-      '<div><b>' + esc(u.name) + (self ? ' <span class="tu-chip self">Siz</span>' : '') + (blocked ? ' <span class="tu-chip blocked">Bloklangan</span>' : '') + '</b>' +
-        '<small>@' + esc(u.login || '—') + (u.group ? ' · ' + esc(u.group) : '') + '</small></div>' +
+      '<span class="tu-ava ' + roleCls + '" title="Rol: ' + esc(tuRoleLabel(u.role)) + '" aria-label="Rol: ' + esc(tuRoleLabel(u.role)) + '">' + esc(tuRoleInitial(u.role)) + '</span>' +
+      '<div class="tu-user-info"><b>' + esc(u.name) + (self ? ' <span class="tu-chip self">Siz</span>' : '') + (blocked ? ' <span class="tu-chip blocked">Bloklangan</span>' : '') + '</b>' +
+        '<small' + (address ? ' class="tu-addr" title="' + esc(address) + '"' : ' class="tu-no-addr"') + '>' +
+          (address ? ic('pin', 'tu-pin') : '') + '<span>' + esc(subline) + (u.group ? ' · ' + esc(u.group) : '') + '</span>' +
+        '</small></div>' +
     '</div></td>' +
-    '<td>' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
-    '<td><span class="tu-chip ' + roleCls + '">' + esc(tuRoleLabel(u.role)) + '</span></td>' +
-    '<td>' + (vd ? '<span class="tu-chip gold">' + ic('crown') + ' VIP · ' + vd + ' kun</span>' : '<span class="muted">—</span>') + '</td>' +
-    '<td>' + (st ? '<b>' + hist.length + '</b>' : '<span class="muted">—</span>') + '</td>' +
-    '<td>' + tuPctChip(avg) + '</td>' +
-    '<td class="tu-nowrap">' + (la ? '<span title="' + esc(fmtDate(la)) + '">' + esc(tuFmtWhen(la)) + '</span>' : '<span class="muted">—</span>') + '</td>' +
-    '<td><div class="tu-acts">' +
+    '<td class="tu-col-phone">' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
+    '<td class="tu-col-vip">' + (vd ? '<span class="tu-chip gold">' + ic('crown') + ' VIP · ' + vd + ' kun</span>' : '<span class="muted">—</span>') + '</td>' +
+    '<td class="tu-col-acts"><div class="tu-acts">' +
       '<button type="button" class="tu-act' + (blocked ? ' cyan' : ' red') + '" data-tu-act="block" data-id="' + esc(u.id) + '" title="' + (blocked ? 'Blokdan chiqarish' : 'Bloklash') + '">' + ic(blocked ? 'unlock' : 'lock') + '<span>' + (blocked ? 'Blokdan' : 'Bloklash') + '</span></button>' +
       '<button type="button" class="tu-act gold" data-tu-act="vip15" data-id="' + esc(u.id) + '" title="VIP +15 kun">VIP+15</button>' +
       '<button type="button" class="tu-act gold" data-tu-act="vip30" data-id="' + esc(u.id) + '" title="VIP +30 kun">VIP+30</button>' +
@@ -3915,7 +3981,7 @@ function tuUsersBodyHtml(list) {
     return '<div class="tu-empty">' + ic('users') + '<div>Foydalanuvchi topilmadi. Qidiruv yoki filtrni o‘zgartirib ko‘ring.</div></div>';
   }
   return '<div class="table-wrap"><table class="table tu-table"><thead><tr>' +
-    '<th>Foydalanuvchi</th><th>Telefon</th><th>Rol</th><th>VIP</th><th>Urinishlar</th><th>O‘rtacha %</th><th>Oxirgi faollik</th><th>Amallar</th>' +
+    '<th>Foydalanuvchi</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th><th class="tu-col-acts">Amallar</th>' +
     '</tr></thead><tbody>' + list.map(tuUserRowHtml).join('') + '</tbody></table></div>';
 }
 function tuStatsHtml() {
@@ -3945,7 +4011,7 @@ function renderTeacherUsers() {
     '</div>' +
     '<div id="tu-users-stats">' + tuStatsHtml() + '</div>' +
     '<div class="toolbar">' +
-      '<div class="searchbox">' + ic('search') + '<input id="tu-user-q" class="input" type="search" placeholder="Ism, login yoki telefon bo‘yicha qidirish..." value="' + esc(tuFilter.q) + '" autocomplete="off"></div>' +
+      '<div class="searchbox">' + ic('search') + '<input id="tu-user-q" class="input" type="search" placeholder="Ism, login, telefon yoki manzil bo‘yicha qidirish..." value="' + esc(tuFilter.q) + '" autocomplete="off"></div>' +
       '<select id="tu-role-filter" class="select" aria-label="Rol bo‘yicha filtr">' + tuRoleOptions(tuFilter.role) + '</select>' +
     '</div>' +
     '<div id="tu-users-body">' + tuUsersBodyHtml(tuFilteredUsers()) + '</div>');
@@ -4009,6 +4075,9 @@ function openTuModal(mode, id) {
       '<div class="reg-field"><label for="tu-f-name">F.I.O. *</label>' +
         '<div class="reg-control has-ico">' + ic('user', 'reg-ico') + '<input id="tu-f-name" type="text" placeholder="Ismingiz, familiyangiz" autocomplete="off"></div>' +
       '</div>' +
+      '<div class="reg-field"><label for="tu-f-address">Manzil</label>' +
+        '<div class="reg-control has-ico">' + ic('pin', 'reg-ico') + '<input id="tu-f-address" type="text" maxlength="200" placeholder="Viloyat, tuman, ko‘cha" autocomplete="off"></div>' +
+      '</div>' +
       '<div class="reg-field"><label for="tu-f-phone">Telefon raqam *</label>' +
         '<div class="reg-control"><span class="reg-phone-prefix">+998</span><input id="tu-f-phone" class="tu-phone-local" type="tel" inputmode="numeric" placeholder="90 123 45 67" autocomplete="off"></div>' +
         '<p class="reg-hint">Login sifatida shu telefon raqam ishlatiladi.</p>' +
@@ -4035,6 +4104,8 @@ function openTuModal(mode, id) {
       '<input type="hidden" id="tu-f-id" value="' + esc(u ? u.id : '') + '">' +
       '<div class="tu-field"><label for="tu-f-name">Ism va familiya *</label>' +
         '<input id="tu-f-name" type="text" value="' + esc(u ? u.name : '') + '" placeholder="Masalan: Ali Valiyev" autocomplete="off"></div>' +
+      '<div class="tu-field"><label for="tu-f-address">Manzil</label>' +
+        '<input id="tu-f-address" type="text" maxlength="200" value="' + esc(u ? (u.address || '') : '') + '" placeholder="Viloyat, tuman, ko‘cha" autocomplete="off"></div>' +
       '<div class="tu-grid2">' +
         '<div class="tu-field"><label for="tu-f-phone">Telefon</label>' +
           '<input id="tu-f-phone" type="text" value="' + esc(u ? (u.phone || '') : '') + '" placeholder="+998 90 123 45 67" autocomplete="off"></div>' +
@@ -4083,6 +4154,7 @@ function saveTuUserForm() {
   var phoneRaw = tuVal('tu-f-phone');
   var pass2El = document.getElementById('tu-f-pass2');
   var phone = isRegLike ? uzPhoneE164(phoneRaw) : phoneRaw;
+  var address = tuVal('tu-f-address').slice(0, 200);
   var group = tuVal('tu-f-group');
   var loginEl = document.getElementById('tu-f-login');
   var login = isRegLike ? phone : (loginEl ? tuVal('tu-f-login') : phone);
@@ -4124,7 +4196,7 @@ function saveTuUserForm() {
     var formEl = document.getElementById('tu-user-form');
     var submitBtn = formEl ? formEl.querySelector('button[type="submit"]') : null;
     if (submitBtn) submitBtn.disabled = true;
-    window.AvtoZiyoOnline.call('api_staff_save_user', {
+    onlineCallWithAddress('api_staff_save_user', {
       p_token: online.token,
       p_id: id || null,
       p_name: name,
@@ -4133,7 +4205,8 @@ function saveTuUserForm() {
       p_role: role,
       p_group: group,
       p_password: pass || null,
-      p_vip_days: vipEl ? vipDays : null
+      p_vip_days: vipEl ? vipDays : null,
+      p_address: address
     }).then(function (res) {
       online.userSaving = false;
       if (submitBtn) submitBtn.disabled = false;
@@ -4144,6 +4217,7 @@ function saveTuUserForm() {
         return;
       }
       var mapped = mapProfile(res.user);
+      if (online.addressUnsupported && !mapped.address) mapped.address = address;
       upsertLocalUser(mapped);
       if (mapped.role === 'student' && !DB.data[mapped.id]) DB.data[mapped.id] = emptyStore();
       if (ACTIVE && ACTIVE.id === mapped.id) ACTIVE = userById(mapped.id) || ACTIVE;
@@ -4169,11 +4243,12 @@ function saveTuUserForm() {
       if (!oldBlocked && tuActiveAdminsExcluding(id) === 0) { tuFormError('Kamida bitta faol administrator qolishi kerak'); return; }
       if (otherAdmins === 0) { tuFormError('Kamida bitta administrator qolishi kerak'); return; }
     }
-    var prev = { name: u.name, phone: u.phone, role: u.role, group: u.group, login: u.login, password: u.password, vipUntil: u.vipUntil || 0 };
+    var prev = { name: u.name, phone: u.phone, address: u.address || '', role: u.role, group: u.group, login: u.login, password: u.password, vipUntil: u.vipUntil || 0 };
     var prevData = Object.prototype.hasOwnProperty.call(DB.data, id) ? DB.data[id] : undefined;
     var createdData = false;
     u.name = name;
     u.phone = phone;
+    u.address = address;
     u.role = role;
     u.group = (role === 'student' || role === 'teacher') ? group : '';
     u.login = login;
@@ -4184,7 +4259,7 @@ function saveTuUserForm() {
     }
     if (role === 'student' && oldRole !== 'student' && !DB.data[id]) { DB.data[id] = emptyStore(); createdData = true; }
     if (!saveDB()) {
-      u.name = prev.name; u.phone = prev.phone; u.role = prev.role; u.group = prev.group; u.login = prev.login; u.password = prev.password; u.vipUntil = prev.vipUntil;
+      u.name = prev.name; u.phone = prev.phone; u.address = prev.address; u.role = prev.role; u.group = prev.group; u.login = prev.login; u.password = prev.password; u.vipUntil = prev.vipUntil;
       if (createdData || prevData === undefined) delete DB.data[id];
       return;
     }
@@ -4198,7 +4273,7 @@ function saveTuUserForm() {
   var nu = {
     id: newId(role === 'student' ? 'stu_' : (role === 'teacher' ? 'tea_' : 'adm_')),
     name: name, role: role, group: (role === 'student' || role === 'teacher') ? group : '',
-    login: login, password: PASS.hash(pass), phone: phone,
+    login: login, password: PASS.hash(pass), phone: phone, address: address,
     vipUntil: vipDays > 0 ? Date.now() + vipDays * TU_DAY : 0,
     attemptsUsed: 0, blocked: false, lastSeen: 0
   };
@@ -5423,6 +5498,7 @@ document.addEventListener('click', function (e) {
       var pwEl = document.querySelector('.profile-wrap');
       if (pwEl) pwEl.classList.toggle('open', openPm);
       if (openPm) {
+        positionProfileMenu();
         var spEl = document.getElementById('op-settings');
         if (spEl && !spEl.hasAttribute('hidden')) {
           spEl.setAttribute('hidden', '');
@@ -6139,7 +6215,7 @@ document.addEventListener('click', function (e) {
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target) {
     if (e.target.id === 'student-login' || e.target.id === 'student-pass') { e.preventDefault(); tryStudentLogin(); return; }
-    if (e.target.id === 'reg-phone' || e.target.id === 'reg-name' || e.target.id === 'reg-pass' || e.target.id === 'reg-pass2') { e.preventDefault(); tryStudentRegister(); return; }
+    if (e.target.id === 'reg-phone' || e.target.id === 'reg-name' || e.target.id === 'reg-address' || e.target.id === 'reg-pass' || e.target.id === 'reg-pass2') { e.preventDefault(); tryStudentRegister(); return; }
   }
   if (e.key === 'Escape' && tuModal) { e.preventDefault(); closeTuModal(); return; }
   var lbEl = document.getElementById('op-lightbox');
@@ -6376,7 +6452,7 @@ applyChrome();
 syncInstallUI();
 ensureSettingsPanel();
 applyQuizPrefs();
-window.addEventListener('resize', function () { positionSettingsPanel(lastSettingsToggle); });
+window.addEventListener('resize', function () { positionSettingsPanel(lastSettingsToggle); positionProfileMenu(); });
 var ft = document.getElementById('foot-total');
 if (ft) ft.textContent = (DATA.meta && DATA.meta.total) ? DATA.meta.total : ALL_IDS.length;
 var langSwitch = document.getElementById('lang-switch');
