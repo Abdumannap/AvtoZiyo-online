@@ -91,6 +91,9 @@ function normalizeUser(u) {
   if (PASS) PASS.migrate(u);
   if (typeof u.phone !== 'string') u.phone = '';
   if (typeof u.address !== 'string') u.address = '';
+  if (u.paymentStatus !== 'paid' && u.paymentStatus !== 'remaining' && u.paymentStatus !== 'unpaid') u.paymentStatus = 'unpaid';
+  var payLeft = Number(u.paymentLeft);
+  u.paymentLeft = (isFinite(payLeft) && payLeft > 0 && u.paymentStatus === 'remaining') ? Math.floor(payLeft) : 0;
   if (typeof u.vipUntil !== 'number') u.vipUntil = 0;
   if (typeof u.lastSeen !== 'number') u.lastSeen = 0;
   u.blocked = !!u.blocked;
@@ -182,10 +185,14 @@ function emptyOnlineDB() {
 if (ONL) DB = emptyOnlineDB();
 function mapProfile(me) {
   if (!me) return null;
+  var payStatus = (me.paymentStatus === 'paid' || me.paymentStatus === 'remaining' || me.paymentStatus === 'unpaid') ? me.paymentStatus : 'unpaid';
+  var payLeft = Math.max(0, Math.floor(Number(me.paymentLeft) || 0));
+  if (payStatus !== 'remaining') payLeft = 0;
   return {
     id: String(me.id), name: me.name || 'Foydalanuvchi', login: me.login || '', phone: me.phone || '', address: me.address || '',
     role: me.role || 'student', group: me.group || '', vipUntil: Number(me.vipUntil) || 0,
     blocked: !!me.blocked, attemptsUsed: Number(me.attemptsUsed) || 0,
+    paymentStatus: payStatus, paymentLeft: payLeft,
     lastSeen: Number(me.lastSeen) || 0, created: Number(me.created) || 0
   };
 }

@@ -497,6 +497,13 @@ function normalizeUser(u) {
   if (PASS && PASS.migrate(u)) changed = true;
   if (typeof u.phone !== 'string') { u.phone = ''; changed = true; }
   if (typeof u.address !== 'string') { u.address = ''; changed = true; }
+  if (u.paymentStatus !== 'paid' && u.paymentStatus !== 'remaining' && u.paymentStatus !== 'unpaid') {
+    u.paymentStatus = 'unpaid'; changed = true;
+  }
+  var payLeft = Number(u.paymentLeft);
+  payLeft = (isFinite(payLeft) && payLeft > 0) ? Math.floor(payLeft) : 0;
+  if (u.paymentLeft !== payLeft) { u.paymentLeft = payLeft; changed = true; }
+  if (u.paymentStatus !== 'remaining' && u.paymentLeft !== 0) { u.paymentLeft = 0; changed = true; }
   return changed;
 }
 function normalizeUsers(users) {
@@ -596,6 +603,7 @@ function onlineErrMsg(code, fallback) {
     PHONE_TAKEN: 'Bu telefon raqam allaqachon ro‘yxatdan o‘tgan',
     BAD_PHONE: 'Telefon raqamni to‘liq kiriting: +998 dan keyin 9 ta raqam',
     BAD_ADDRESS: 'Manzil juda uzun (maksimal 200 belgi)',
+    BAD_PAYMENT: 'Oqibat yoki qolgan summa noto‘g‘ri kiritilgan',
     BAD_PASSWORD: 'Parol talabga mos emas (kamida 4 belgi)',
     BAD_NAME: 'Ismni kiriting',
     BAD_LOGIN: 'Login kamida 3 belgi, bo‘sh joysiz bo‘lsin',
@@ -641,6 +649,11 @@ function onlineCallWithAddress(fn, args) {
 }
 function mapProfile(me) {
   if (!me) return null;
+  var payKnown = Object.prototype.hasOwnProperty.call(me, 'paymentStatus');
+  var payStatus = (me.paymentStatus === 'paid' || me.paymentStatus === 'remaining' || me.paymentStatus === 'unpaid') ? me.paymentStatus : 'unpaid';
+  var payLeft = Number(me.paymentLeft);
+  payLeft = (isFinite(payLeft) && payLeft > 0) ? Math.floor(payLeft) : 0;
+  if (payStatus !== 'remaining') payLeft = 0;
   return {
     id: String(me.id),
     name: me.name || 'Foydalanuvchi',
@@ -652,18 +665,27 @@ function mapProfile(me) {
     vipUntil: Number(me.vipUntil) || 0,
     blocked: !!me.blocked,
     attemptsUsed: Number(me.attemptsUsed) || 0,
+    paymentStatus: payStatus,
+    paymentLeft: payLeft,
+    paymentKnown: payKnown,
     lastSeen: Number(me.lastSeen) || 0,
     created: Number(me.created) || 0
   };
 }
 function upsertLocalUser(mapped) {
   if (!mapped) return null;
+  var payKnown = mapped.paymentKnown !== false;
+  delete mapped.paymentKnown;
   for (var i = 0; i < DB.users.length; i++) {
     if (DB.users[i].id === mapped.id) {
       var u = DB.users[i];
       u.name = mapped.name; u.login = mapped.login; u.phone = mapped.phone; u.address = mapped.address || ''; u.role = mapped.role;
       u.group = mapped.group; u.vipUntil = mapped.vipUntil; u.blocked = mapped.blocked;
       u.attemptsUsed = mapped.attemptsUsed;
+      if (payKnown) {
+        u.paymentStatus = mapped.paymentStatus || 'unpaid';
+        u.paymentLeft = mapped.paymentLeft || 0;
+      }
       if (mapped.lastSeen || !u.lastSeen) u.lastSeen = mapped.lastSeen;
       if (!u.created) u.created = mapped.created;
       return u;
@@ -964,6 +986,7 @@ function onlineApplyMe(me, opts) {
     changed = before.name !== mapped.name || before.login !== mapped.login || before.phone !== mapped.phone || (before.address || '') !== (mapped.address || '') ||
       before.role !== mapped.role || before.group !== mapped.group || before.vipUntil !== mapped.vipUntil ||
       before.blocked !== mapped.blocked || before.attemptsUsed !== mapped.attemptsUsed ||
+      (mapped.paymentKnown && ((before.paymentStatus || 'unpaid') !== mapped.paymentStatus || (before.paymentLeft || 0) !== mapped.paymentLeft)) ||
       Math.abs((before.lastSeen || 0) - mapped.lastSeen) > 5000;
   }
   upsertLocalUser(mapped);
@@ -1103,6 +1126,7 @@ function onlineApplyStaffSync(res, full) {
     else if (before.name !== mapped.name || before.login !== mapped.login || before.phone !== mapped.phone || (before.address || '') !== (mapped.address || '') ||
              before.role !== mapped.role || before.group !== mapped.group || before.vipUntil !== mapped.vipUntil ||
              before.blocked !== mapped.blocked || before.attemptsUsed !== mapped.attemptsUsed ||
+             (mapped.paymentKnown && ((before.paymentStatus || 'unpaid') !== mapped.paymentStatus || (before.paymentLeft || 0) !== mapped.paymentLeft)) ||
              Math.abs((before.lastSeen || 0) - mapped.lastSeen) > 5000) changed = true;
     upsertLocalUser(mapped);
   });
@@ -2461,9 +2485,16 @@ function renderNav() {
   var label = ROLE === 'teacher' ? 'Ustoz' : 'Talaba';
   var me = ACTIVE || { name: '', role: ROLE, login: '' };
   var meVip = vipDaysLeft(me) > 0;
+  var mePay = tuPayStatus(me);
+  var payWarnHtml = '';
+  if (ROLE === 'student' && mePay !== 'paid') {
+    var payLabel = tuPayText(me);
+    payWarnHtml = '<span class="pay-warn ' + mePay + '" role="status" aria-label="To‘lov: ' + esc(payLabel) + '" title="To‘lov: ' + esc(payLabel) + '"><span class="pay-txt-full">' + esc(payLabel) + '</span><span class="pay-txt-short">' + esc(tuPayShortText(me)) + '</span></span>';
+  }
   var fsOn = !!(window.AvtoZiyo && window.AvtoZiyo.fullscreenMode);
   var fsLabel = fsOn ? 'To‘liq ekrandan chiqish' : 'To‘liq ekran';
   setHtml(ub,
+    payWarnHtml +
     '<div class="profile-wrap">' +
       '<button type="button" class="profile-trigger" data-action="profile-menu" aria-haspopup="true" aria-expanded="false" aria-controls="profile-menu" title="Profil menyusi">' +
         '<span class="profile-avatar">' + esc(avatarLetter(me)) + '</span>' +
@@ -2699,7 +2730,7 @@ function tryStudentRegister() {
     toast('Bu telefon raqam allaqachon ro‘yxatdan o‘tgan'); phoneEl.focus(); return;
   }
   var id = 'stu_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  var newUser = { id: id, name: name, role: 'student', group: '', login: phone, password: PASS.hash(pass), phone: phone, address: address, vipUntil: 0, blocked: false, lastSeen: Date.now(), attemptsUsed: 0 };
+  var newUser = { id: id, name: name, role: 'student', group: '', login: phone, password: PASS.hash(pass), phone: phone, address: address, paymentStatus: 'unpaid', paymentLeft: 0, vipUntil: 0, blocked: false, lastSeen: Date.now(), attemptsUsed: 0 };
   DB.users.push(newUser);
   DB.data[id] = emptyStore();
   saveDB();
@@ -3953,7 +3984,7 @@ function tuFilteredUsers() {
   if (tuFilter.role !== 'all') list = list.filter(function (u) { return u.role === tuFilter.role; });
   if (q) {
     list = list.filter(function (u) {
-      return norm([u.name, u.login, u.phone, u.address || '', u.group || '', tuRoleLabel(u.role)].join(' ')).indexOf(q) >= 0;
+      return norm([u.name, u.login, u.phone, u.address || '', u.group || '', tuRoleLabel(u.role), tuPayText(u)].join(' ')).indexOf(q) >= 0;
     });
   }
   return list;
@@ -3962,6 +3993,27 @@ function tuPctChip(p) {
   if (p == null) return '<span class="muted">—</span>';
   var cls = p >= 80 ? 'ok' : (p >= 50 ? 'warn' : 'bad');
   return '<span class="chip ' + cls + '">' + p + '%</span>';
+}
+function tuPayStatus(u) {
+  return u && u.paymentStatus === 'paid' ? 'paid' : (u && u.paymentStatus === 'remaining' ? 'remaining' : 'unpaid');
+}
+function tuFmtSom(n) {
+  var v = Math.max(0, Math.floor(Number(n) || 0));
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+function tuPayText(u) {
+  var st = tuPayStatus(u);
+  if (st === 'paid') return 'To‘landi';
+  if (st === 'remaining') return 'Qolgan: ' + tuFmtSom(u.paymentLeft) + ' so‘m';
+  return 'To‘lanmadi';
+}
+function tuPayShortText(u) {
+  if (tuPayStatus(u) === 'remaining') return 'Qolgan: ' + tuFmtSom(u.paymentLeft);
+  return tuPayText(u);
+}
+function tuPaymentBtnHtml(u) {
+  var st = tuPayStatus(u);
+  return '<button type="button" class="tu-pay-btn ' + st + '" data-tu-act="pay" data-id="' + esc(u.id) + '" title="Oqibatni o‘zgartirish: ' + esc(tuPayText(u)) + '">' + esc(tuPayText(u)) + '</button>';
 }
 function tuUserRowHtml(u, opts) {
   opts = opts || {};
@@ -3980,6 +4032,7 @@ function tuUserRowHtml(u, opts) {
           (address ? ic('pin', 'tu-pin') : '') + '<span>' + esc(subline) + (u.group ? ' · ' + esc(u.group) : '') + '</span>' +
         '</small></div>' +
     '</div></td>' +
+    '<td class="tu-col-pay">' + tuPaymentBtnHtml(u) + '</td>' +
     '<td class="tu-col-phone">' + (u.phone ? esc(u.phone) : '<span class="muted">—</span>') + '</td>' +
     '<td class="tu-col-vip">' + (vd ? '<span class="tu-chip gold">' + ic('crown') + ' VIP · ' + vd + ' kun</span>' : '<span class="muted">—</span>') + '</td>' +
     '<td class="tu-col-acts"><div class="tu-acts">' +
@@ -3997,7 +4050,7 @@ function tuUsersBodyHtml(list) {
     return '<div class="tu-empty">' + ic('users') + '<div>Foydalanuvchi topilmadi. Qidiruv yoki filtrni o‘zgartirib ko‘ring.</div></div>';
   }
   return '<div class="table-wrap"><table class="table tu-table"><thead><tr>' +
-    '<th>Foydalanuvchi</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th><th class="tu-col-acts">Amallar</th>' +
+    '<th>Foydalanuvchi</th><th class="tu-col-pay">Oqibat</th><th class="tu-col-phone">Telefon</th><th class="tu-col-vip">VIP</th><th class="tu-col-acts">Amallar</th>' +
     '</tr></thead><tbody>' + list.map(tuUserRowHtml).join('') + '</tbody></table></div>';
 }
 function tuStatsHtml() {
@@ -4070,6 +4123,138 @@ function tuFormError(msg) {
   el.hidden = !msg;
 }
 function tuFocus(id) { var el = document.getElementById(id); if (el) el.focus(); }
+function tuPayError(msg) {
+  var el = document.getElementById('tu-pay-error');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+function tuPayOptionHtml(value, title, desc, cur) {
+  return '<label class="tu-pay-opt ' + value + (cur === value ? ' on' : '') + '">' +
+    '<input type="radio" name="tu-pay-status" value="' + value + '"' + (cur === value ? ' checked' : '') + '>' +
+    '<span class="tu-pay-radio" aria-hidden="true"></span>' +
+    '<span class="tu-pay-opt-txt"><b>' + title + '</b><small>' + desc + '</small></span>' +
+  '</label>';
+}
+function openTuPaymentModal(id) {
+  var u = userById(id);
+  if (!u) return;
+  var cur = tuPayStatus(u);
+  var left = cur === 'remaining' ? Math.max(0, Number(u.paymentLeft) || 0) : 0;
+  tuModal = { mode: 'pay', id: id };
+  var html = '<div class="tu-modal-backdrop" data-tu-backdrop="1">' +
+    '<div class="tu-modal tu-pay-modal" role="dialog" aria-modal="true" aria-labelledby="tu-pay-title">' +
+      '<div class="tu-modal-head"><h3 id="tu-pay-title">Oqibat — to‘lov holati</h3>' +
+        '<button type="button" class="tu-x" data-tu-close aria-label="Yopish">×</button></div>' +
+      '<form class="tu-form" id="tu-pay-form" novalidate>' +
+        '<div class="tu-pay-user">' + ic('user') + '<span>' + esc(u.name) + '</span></div>' +
+        '<div class="tu-pay-opts">' +
+          tuPayOptionHtml('unpaid', 'To‘lanmadi', 'To‘lov hali amalga oshirilmagan (qizil)', cur) +
+          tuPayOptionHtml('paid', 'To‘landi', 'To‘lov to‘liq amalga oshirilgan (yashil)', cur) +
+          tuPayOptionHtml('remaining', 'Qolgan', 'To‘lov qisman bo‘lgan — qolgan summani kiriting (sariq)', cur) +
+        '</div>' +
+        '<div class="tu-field tu-pay-left" id="tu-pay-left-wrap"' + (cur === 'remaining' ? '' : ' hidden') + '>' +
+          '<label for="tu-pay-left">Qancha qoldi? (so‘m) *</label>' +
+          '<input id="tu-pay-left" type="text" inputmode="numeric" autocomplete="off" placeholder="Masalan: 150000" value="' + (left > 0 ? String(left) : '') + '">' +
+          '<small>Qolgan summani raqam bilan kiriting. Masalan: 150000 (150 000 so‘m).</small>' +
+        '</div>' +
+        '<p class="tu-form-error" id="tu-pay-error" hidden></p>' +
+        '<div class="tu-modal-foot">' +
+          '<span class="tu-spacer"></span>' +
+          '<button type="button" class="btn btn-sm" data-tu-close>Bekor qilish</button>' +
+          '<button type="submit" class="btn btn-primary btn-sm">' + ic('check') + ' Saqlash</button>' +
+        '</div>' +
+      '</form>' +
+    '</div></div>';
+  var root = ensureTuModalRoot();
+  root.innerHTML = html;
+  if (LANG === 'cyr') trSubtree(root);
+  document.body.classList.add('tu-modal-open');
+}
+function tuApplyPaymentLocal(u, status, amount, persist) {
+  if (!u) return false;
+  var prevStatus = u.paymentStatus, prevLeft = u.paymentLeft;
+  u.paymentStatus = status;
+  u.paymentLeft = status === 'remaining' ? amount : 0;
+  if (persist) {
+    if (!saveDB()) {
+      u.paymentStatus = prevStatus; u.paymentLeft = prevLeft;
+      return false;
+    }
+  } else {
+    cacheDB();
+  }
+  if (ACTIVE && ACTIVE.id === u.id) { ACTIVE = u; renderNav(); }
+  return true;
+}
+function tuAfterPaymentSaved(u, silent) {
+  closeTuModal();
+  if (!silent) toast('Oqibat saqlandi: ' + tuPayText(u));
+  renderNav();
+  refreshStaffAfterUserChange();
+}
+function saveTuPaymentForm() {
+  if (!tuModal || tuModal.mode !== 'pay') return;
+  var u = userById(tuModal.id);
+  if (!u) { closeTuModal(); return; }
+  tuPayError('');
+  var checked = document.querySelector('input[name="tu-pay-status"]:checked');
+  var status = checked ? String(checked.value || '') : '';
+  if (status !== 'unpaid' && status !== 'paid' && status !== 'remaining') {
+    tuPayError('Rejimni tanlang'); return;
+  }
+  var amount = 0;
+  if (status === 'remaining') {
+    var raw = tuVal('tu-pay-left').replace(/[^\d]/g, '');
+    if (!raw || parseInt(raw, 10) <= 0) {
+      tuPayError('Qolgan summani kiriting (0 dan katta son)');
+      tuFocus('tu-pay-left'); return;
+    }
+    if (raw.length > 12) {
+      tuPayError('Summa juda katta (maksimal 12 xona)');
+      tuFocus('tu-pay-left'); return;
+    }
+    amount = parseInt(raw, 10);
+  }
+  if (ONLINE && !online.paymentUnsupported) {
+    if (online.paymentSaving) return;
+    online.paymentSaving = true;
+    var formEl = document.getElementById('tu-pay-form');
+    var btn = formEl ? formEl.querySelector('button[type="submit"]') : null;
+    if (btn) btn.disabled = true;
+    window.AvtoZiyoOnline.call('api_staff_set_payment', {
+      p_token: online.token, p_id: tuModal.id, p_status: status, p_amount: amount
+    }).then(function (res) {
+      online.paymentSaving = false;
+      if (btn) btn.disabled = false;
+      if (!res) { tuPayError('Serverdan javob kelmadi'); return; }
+      if (!res.ok) {
+        if (res.code === 'AUTH' || res.code === 'FORBIDDEN') { onlineHandleBusinessFail(res); return; }
+        tuPayError(onlineErrMsg(res.code, 'Oqibatni saqlashda xatolik'));
+        return;
+      }
+      var mapped = mapProfile(res.user);
+      if (mapped) {
+        upsertLocalUser(mapped);
+        if (ACTIVE && ACTIVE.id === mapped.id) ACTIVE = userById(mapped.id) || ACTIVE;
+      }
+      cacheDB();
+      tuAfterPaymentSaved(mapped ? userById(mapped.id) || mapped : u);
+    }, function (err) {
+      online.paymentSaving = false;
+      if (btn) btn.disabled = false;
+      if (onlineMissingAddressRpc(err)) {
+        online.paymentUnsupported = true;
+        if (tuApplyPaymentLocal(u, status, amount, false)) tuAfterPaymentSaved(u);
+        return;
+      }
+      tuPayError(onlineErrorText(err, 'Oqibatni saqlashda xatolik'));
+    });
+    return;
+  }
+  if (tuApplyPaymentLocal(u, status, amount, !ONLINE)) tuAfterPaymentSaved(u);
+  else tuPayError('Saqlashda xatolik. Brauzer xotirasini tekshiring.');
+}
 function openTuModal(mode, id) {
   var u = id ? userById(id) : null;
   if (id && !u) return;
@@ -4296,6 +4481,7 @@ function saveTuUserForm() {
     id: newId(role === 'student' ? 'stu_' : (role === 'teacher' ? 'tea_' : 'adm_')),
     name: name, role: role, group: (role === 'student' || role === 'teacher') ? group : '',
     login: login, password: PASS.hash(pass), phone: phone, address: address,
+    paymentStatus: 'unpaid', paymentLeft: 0,
     vipUntil: vipDays > 0 ? Date.now() + vipDays * TU_DAY : 0,
     attemptsUsed: 0, blocked: false, lastSeen: 0
   };
@@ -5948,6 +6134,7 @@ document.addEventListener('click', function (e) {
   else if (act === 'vipclear') tuClearVip(id);
   else if (act === 'delete') tuDeleteUser(id);
   else if (act === 'reset-user') tuResetUser(id);
+  else if (act === 'pay') openTuPaymentModal(id);
 });
 /* Savol rasmini bosganda katta ko‘rinishda ochish (test, natija va o‘qituvchi ko‘rinishlarida) */
 document.addEventListener('click', function (e) {
@@ -6029,6 +6216,17 @@ document.addEventListener('input', function (e) {
   }
 });
 document.addEventListener('change', function (e) {
+  if (e.target.name === 'tu-pay-status') {
+    var payWrap = document.getElementById('tu-pay-left-wrap');
+    if (payWrap) payWrap.hidden = e.target.value !== 'remaining';
+    var opts = document.querySelectorAll('.tu-pay-opt');
+    for (var poi = 0; poi < opts.length; poi++) {
+      var inp = opts[poi].querySelector('input');
+      opts[poi].classList.toggle('on', !!(inp && inp.checked));
+    }
+    if (e.target.value === 'remaining') { var pl = document.getElementById('tu-pay-left'); if (pl) setTimeout(function () { try { pl.focus(); } catch (x) {} }, 30); }
+    return;
+  }
   if (e.target.id === 'search-sec') { search.sec = e.target.value; runSearch(); }
   else if (e.target.id === 'res-student') {
     resFilter.student = e.target.value;
@@ -6059,6 +6257,7 @@ document.addEventListener('submit', function (e) {
   if (e.target && e.target.id === 'edittopic-form') { e.preventDefault(); saveTopicEdit(e.target.getAttribute('data-tid')); }
   if (e.target && e.target.id === 'editq-form') { e.preventDefault(); saveQuestionEdit(e.target.getAttribute('data-qid')); }
   if (e.target && e.target.id === 'tu-user-form') { e.preventDefault(); saveTuUserForm(); }
+  if (e.target && e.target.id === 'tu-pay-form') { e.preventDefault(); saveTuPaymentForm(); }
 });
 /* ---------- Savollar orasida gorizontal surish va ikki barmoq bilan masshtablash ---------- */
 var QUIZ_ZOOM_MIN = 0.8, QUIZ_ZOOM_MAX = 2;
